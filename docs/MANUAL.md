@@ -54,17 +54,17 @@ the Ubuntu logo are kept.
 | Automatic Theme Switcher | Light theme by day, dark theme by night |
 | Ubuntu Dock, Ubuntu AppIndicators | Ubuntu built-ins; enabled if present |
 
-### 2.2.0 extension policy
+### Extension policy
 
-These exact releases are enforced and tested on the named Ubuntu stacks.
-The matrix is unchanged in 2.2.1. See
-[current release evidence and validation limits](RELEASE-2.2.1.md).
+These releases are selected for the named Ubuntu stacks. Blur my Shell v80
+declares GNOME 46/50 support and contains the required integration schemas;
+live Yaru Glass validation of v80 remains pending.
 
 | Extension | GNOME 46 | GNOME 50 |
 |---|---|---|
 | User Themes | 60 | 79 |
-| Blur my Shell | 77 | 77 |
-| Just Perfection | 37 | 37 |
+| Blur my Shell | 80 (77 also accepted) | 80 (77 also accepted) |
+| Just Perfection | 38 | 38 |
 | Automatic Theme Switcher | 11 | 11 |
 | Logo Menu | 41 | Omitted pending real event-handler checks |
 | Ubuntu Dock | Metadata 90; package `90ubuntu3` | Metadata 105; Ubuntu extension bundle `50.26.04.8ubuntu` |
@@ -74,9 +74,9 @@ Ubuntu AppIndicators has no numeric version in its metadata, so the policy check
 its Ubuntu package instead. Installation checks pinned archive metadata and
 required profile schemas; enabling checks the installed release. Managed blur
 also checks the active release and rounded dynamic renderer. Existing mismatches
-are reported, not silently replaced or downgraded. Automatic extension/system
-updates can move outside this policy; do not automatically downgrade security
-updates to satisfy it. A revised policy needs new validation.
+may be replaced with a pinned release during normal installation. Automatic
+extension/system updates can move outside this policy; a newer release may
+still support GNOME even if Yaru Glass does not yet accept it.
 `--no-extensions` avoids installing/enabling extensions; `--theme-only` also
 avoids importing their settings. Both skip the independent Lock Screen companion.
 See the installed helper diagnostics for the required release.
@@ -423,6 +423,14 @@ scheduler. Each selection includes a small, aspect-ratio-preserving image previe
 Missing or unsupported images display a preview error without changing the wallpaper.
 The display reflects external wallpaper changes too. Lock-screen and
 image layout settings are unchanged.
+
+Overview uses a softly blurred cached copy of the active local wallpaper and
+refreshes it when the wallpaper or monitor layout changes. Blur my Shell's
+Overview blur is temporarily disabled to avoid recursive rendering; other
+effects remain separate. Its previous Overview setting is restored when leaving
+Yaru Glass or uninstalling, unless changed externally. If an image cannot be
+rendered (including dynamic slideshow XML), the previous Overview background
+is kept and an error is reported. The Overview renderer requires `python3-pil`.
 
 **Restore previous** restores the value saved just before this app first edited
 that slot, unless you have since chosen a different wallpaper outside this app.

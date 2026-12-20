@@ -57,7 +57,9 @@ echo "==> Stopping sync service"
 systemctl --user disable --now yaru-glass-sync.service 2>/dev/null || true
 
 echo "==> Restoring managed glass effects and wallpapers"
-/usr/bin/python3 "$ROOT/bin/yaru-glass-sync" --restore-managed
+restore_options=(--restore-managed)
+[[ $PURGE -eq 0 ]] || restore_options+=(--remove-overview-cache)
+/usr/bin/python3 "$ROOT/bin/yaru-glass-sync" "${restore_options[@]}"
 
 echo "==> Removing GTK4 overrides"
 if [[ -L "$GTK4_CSS" && "$(readlink "$GTK4_CSS")" == *Yaru-Glass* ]]; then
@@ -70,8 +72,18 @@ if [[ -f "$ORIG/keys.tsv" ]]; then
   for f in "$ORIG"/*.ini; do
     name="$(basename "$f" .ini)"
     [[ "$name" == dconf-full ]] && continue
+    if [[ "$name" == blur-my-shell ]]; then
+      overview_blur="$(dconf read "$EXT_PATH/blur-my-shell/overview/blur")"
+    fi
     dconf reset -f "$EXT_PATH/$name/"
     [[ -s "$f" ]] && dconf load "$EXT_PATH/$name/" < "$f"
+    if [[ "$name" == blur-my-shell ]]; then
+      if [[ -z "$overview_blur" ]]; then
+        dconf reset "$EXT_PATH/blur-my-shell/overview/blur"
+      else
+        dconf write "$EXT_PATH/blur-my-shell/overview/blur" "$overview_blur"
+      fi
+    fi
   done
   while IFS=$'\t' read -r key value; do
     if [[ -z "$value" ]]; then dconf reset "$key"; else dconf write "$key" "$value"; fi

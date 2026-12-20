@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT / "src/yaru_glass"))
 import files_appearance
 import diagnostics
 import operation_lock
+import overview_wallpaper
 
 from theme_settings import (
     CONFIG_DIR, atomic_write, load_settings, save_settings, shell_colors,
@@ -188,7 +189,8 @@ def build_gtk(v: dict, out: Path, glass_mode: str | None = None) -> None:
 
 
 def build_shell(v: dict, out: Path, transparency: int, css_only: bool = False,
-                glass_mode: str = "frost", solid: bool = False, readability_boost: bool = False) -> None:
+                glass_mode: str = "frost", solid: bool = False, readability_boost: bool = False,
+                overview_css: str = "") -> None:
     candidates = (SYS_SHELL / v["base"], SYS_SHELL / ("Yaru-dark" if v["dark"] else "Yaru"))
     base_dir = next((path for path in candidates if (path / "gnome-shell.css").is_file()), None)
     if base_dir is None:
@@ -221,7 +223,7 @@ def build_shell(v: dict, out: Path, transparency: int, css_only: bool = False,
     css = re.sub(r'url\("resource:///org/gnome/shell/theme/([^"/]+)"\)', local_url, css)
     css = replace_accent(css, s["accent"], s["accent_rgb"])
     overrides = Template((SRC / "gnome-shell/glass.css.in").read_text()).substitute(s)
-    atomic_write(shell_out / "gnome-shell.css", css + "\n\n" + overrides)
+    atomic_write(shell_out / "gnome-shell.css", css + "\n\n" + overrides + overview_css)
 
 
 def build_index(v: dict, out: Path) -> None:
@@ -318,7 +320,8 @@ def apply_locked(patch: dict, shell_only: bool, save: bool) -> dict:
                     build_gtk(v, out, shell["glass_mode"])
                 build_shell(v, out, shell["transparency"], css_only=shell_only,
                             glass_mode=shell["glass_mode"], solid=shell["solid"],
-                            readability_boost=shell["readability_boost"])
+                            readability_boost=shell["readability_boost"],
+                            overview_css=overview_wallpaper.css_rule())
             if active:
                 managed_glass.apply(shell["glass_mode"], shell["background_blur"], shell["solid"])
         if files_changed:
@@ -415,7 +418,8 @@ def stage_themes(output):
         build_index(variant, out)
         build_gtk(variant, out, settings["glass_mode"])
         build_shell(variant, out, settings["transparency"], glass_mode=settings["glass_mode"],
-                    solid=settings["solid"], readability_boost=settings["readability_boost"])
+                    solid=settings["solid"], readability_boost=settings["readability_boost"],
+                    overview_css=overview_wallpaper.css_rule())
         path = out / "gtk-4.0/libadwaita.css"
         write(path, files_appearance.replace_css(path.read_text(), files, settings["glass_mode"],
                                                 settings["readability_boost"]))

@@ -186,6 +186,40 @@ class BuildTests(unittest.TestCase):
                 with self.assertRaisesRegex(FileNotFoundError, "install.sh"):
                     build.build_shell(variant, root / "missing", 25, css_only=True)
 
+    def test_app_folders_override_yaru_colors_without_transparent_overview(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for variant in build.VARIANTS:
+                base = root / variant["base"]
+                base.mkdir()
+                (base / "gnome-shell.css").write_text(
+                    "#overviewGroup { background-color: #222222; }\n"
+                    ".app-folder { color: #f2f2f2; background-color: #3b3b3b; }\n")
+                output = root / variant["name"]
+                with patch.object(build, "SYS_SHELL", root):
+                    build.build_shell(variant, output, 25)
+                css = (output / "gnome-shell/gnome-shell.css").read_text()
+                colors = settings.shell_colors(variant["shell"], 25)
+
+                app_folder = css.rsplit(".app-folder {", 1)[1].split("}", 1)[0]
+                self.assertEqual(css.count("#overviewGroup {"), 1)
+                self.assertIn(".overview-tile {\n  background-color: transparent;\n}", css)
+                self.assertLess(css.index("background-color: #3b3b3b;"),
+                                css.rindex(f"background-color: {colors['tile_bg']};"))
+                self.assertIn(f"background-color: {colors['tile_bg']};", app_folder)
+                self.assertIn(f"color: {colors['fg']};", app_folder)
+                self.assertIn(".app-folder-dialog .overview-tile {\n"
+                              f"  background-color: transparent;\n  color: {colors['fg']};\n}}", css)
+                self.assertIn(".app-folder-dialog .folder-name-label,\n"
+                              ".app-folder-dialog .folder-name-entry {\n"
+                              f"  color: {colors['fg']};\n}}", css)
+                self.assertIn(".app-folder-dialog .page-navigation-arrow > StIcon {\n"
+                              f"  color: {colors['fg']};\n}}", css)
+                self.assertIn(".app-folder-dialog .page-navigation-arrow:focus {\n"
+                              f"  box-shadow: inset 0 0 0 2px {colors['accent']};\n}}", css)
+                self.assertIn(".app-folder-dialog .page-navigation-arrow:active:focus {\n"
+                              f"  background-color: {colors['accent_glow']};", css)
+
     def test_shell_build_uses_modern_yaru_fallback_for_both_variants(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

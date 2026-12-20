@@ -7,7 +7,7 @@ and user manual. It is intended as a starting point for future maintenance.
 
 - **Purpose:** provide light and dark glass-inspired desktop themes for Ubuntu
   GNOME, while retaining Ubuntu's Yaru foundation, icons, and logo.
-- **Release in this tree:** `2.4.0` (`VERSION`), distributed through public GitHub
+- **Release in this tree:** `2.4.1` (`VERSION`), distributed through public GitHub
   Releases with a versioned archive and SHA-256 companion.
 - **Tested targets:** Ubuntu 24.04 LTS / GNOME Shell 46 and Ubuntu 26.04 LTS /
   GNOME Shell 50, Wayland. Other Ubuntu/GNOME versions are not guaranteed.
@@ -120,6 +120,7 @@ outside automated validation scope.
 | `src/yaru_glass/theme_settings.py` | Validated settings, presets, shared alpha helpers and atomic writes. |
 | `src/yaru_glass/managed_glass.py` | Reversible project-owned Frost/Crystal pipelines for Blur my Shell. |
 | `src/yaru_glass/wallpapers.py` | Validated native light/dark wallpapers and conditional original-value restoration. |
+| `src/yaru_glass/overview_wallpaper.py` | Background Overview image rendering, cache, reversible Overview blur ownership, and CSS rollback. |
 | `src/yaru_glass/diagnostics.py` | Private JSONL events, operation correlation, bounded rotation, CLI and sanitized reports (2.2.3). |
 | `src/yaru_glass/diagnostics_ui.py` | Asynchronous Settings diagnostic viewer and explicit local export (2.2.3). |
 | `bin/yaru-glass-logs` | Installed diagnostic CLI and safe lifecycle event bridge. |
@@ -240,7 +241,7 @@ effective blur without rewriting the saved preference; presets omit this field.
 Ordinary rounded transparency remains available with the blur switch off. The earlier
 GNOME 46 blur path lacked corner-radius support and no Blur typelib was installed;
 that limitation must not be generalized to newer Blur my Shell rendering paths.
-The installed Blur my Shell v77 supports live backdrop capture and rounded masking,
+Blur my Shell v77 supports live backdrop capture and rounded masking,
 including dedicated calendar corners; user-provided desktop captures show rounded,
 blurred calendar popups. The 2.2.0 checks did not prove consumer acceptance:
 the serializer rewrote four-number colors as `av`, making v77 reject the entire
@@ -251,6 +252,8 @@ not only unpacked dictionaries, so an unchanged affected library is still repair
 Format repair alone restarts BMS via `DisableExtension`/`EnableExtension`, waiting
 for states 2/1 and attempting reenable even if disabling fails. A quick blur-key
 toggle was not reliable on GNOME 46; `ReloadExtension` is not implemented on 50.
+The installer also accepts v80, whose GNOME 46/50 metadata and required schema
+keys have been checked; live integration validation of v80 is still pending.
 The restart clears Default pipelines cached by all three components. Failures
 surface through the existing rollback path; ordinary valid applies do not restart.
 `tests/check_bms_pipelines.js` imports the installed upstream parser, settings and
@@ -428,8 +431,11 @@ The installer:
    link on first install. Re-running installation does not overwrite this backup.
 3. Installs Inter to `~/.local/share/fonts/Inter`.
 4. Installs/enables the requested GNOME extensions unless `--no-extensions` is used.
-   Ubuntu Dock and AppIndicators are enabled if available. Newly installed extensions
-   may require logging out and back in.
+   Compatible existing copies are retained. Incompatible user copies are replaced
+   with the exact release approved for the running GNOME version; their GSettings
+   preferences are retained. The installer asks for logout/login and a rerun when
+   the active Shell session still has an older extension loaded. Ubuntu Dock and
+   AppIndicators are enabled if available.
 5. Runs `scripts/build.py`, sets Inter fonts, and keeps the Yaru icon theme.
 6. Applies the `assets/profiles/*.ini` settings and adds the dock blur pipeline unless
    `--theme-only` is used.
@@ -450,6 +456,16 @@ settings, the User Themes Shell theme and the GTK 4 stylesheet link.
 Selecting another GTK theme removes its own Shell-theme selection and GTK 4
 link. The service starts with the graphical user session and can be inspected with
 `systemctl --user status yaru-glass-sync`.
+For Overview it also watches wallpaper settings, the selected local image and
+Mutter monitor changes. A serialized worker renders a blurred image in the XDG
+cache and updates both Shell styles under the build lock. The last successful
+image remains when rendering fails; errors are logged and reported through a
+desktop notification. Dynamic slideshow XML and non-local files are not decoded.
+The worker temporarily disables only Blur my Shell's `overview/blur`, records
+the previous value separately, and restores it conditionally on deactivation or
+uninstall. The installer does not overwrite that key from its profile.
+`python3-pil` is required. The wallpaper change was checked manually on GNOME
+46; monitor-layout changes and GNOME 50 remain unverified.
 It also subscribes to `ExtensionStateChanged` and queues a debounced refresh when
 any policy-governed integration becomes active. This recovers login-time
 activation failures without polling or reactivating a project theme after the user
@@ -562,7 +578,8 @@ or a live desktop uninstall/purge. Historical archives were not modified.
 - Runtime tools include GNOME Shell, Python 3 with PyGObject/GLib bindings, dconf,
   `systemd --user`, fontconfig, curl, and unzip.
 - The installer downloads extensions from extensions.gnome.org for the detected
-  Shell version, checking both the release map and archive metadata.
+  Shell version, checking both the release map and archive metadata. Existing
+  incompatible user copies are replaced only after the approved archive validates.
   Missing or unsupported releases are reported as warnings; incompatible archives
   and schema compilation failures stop installation explicitly.
 - Logo Menu remains part of the 24.04 integration, but is omitted from extension

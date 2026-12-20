@@ -1,10 +1,16 @@
 # Yaru Glass
 
-Version **2.4.0** — Ubuntu 24.04 / GNOME Shell 46 and Ubuntu 26.04 / GNOME Shell 50.
+Version **2.4.1** — Ubuntu 24.04 / GNOME Shell 46 and Ubuntu 26.04 / GNOME Shell 50.
 
 See the [changelog](CHANGELOG.md) for release history starting at 1.0.0 and
 unreleased repository changes. Contributor and agent guidance is in
 [AGENTS.md](AGENTS.md); contribution rules are in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+**2.4.1:** App-grid folders use the selected light/dark palette.
+Overview uses a separately rendered, softly blurred wallpaper rather than a
+transparent live backdrop. The result and wallpaper synchronization were
+checked manually on GNOME 46; GNOME 50 remains unverified for this change. See
+[2.4.1 release notes](docs/RELEASE-2.4.1.md).
 
 **2.4.0:** Lock Screen is an independent GNOME 46/50 extension
 with its own Preferences window and separately versioned ZIP. Normal theme

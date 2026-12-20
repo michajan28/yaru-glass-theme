@@ -20,6 +20,7 @@ import managed_glass
 import diagnostics
 import files_appearance
 import operation_lock
+import overview_wallpaper
 from theme_settings import CONFIG_DIR, load_settings
 
 LIGHT = "Yaru-Glass"
@@ -55,8 +56,18 @@ class Sync:
         self.changed = set()
         self.timeout_id = 0
         self.last_error = None
+        self.wallpaper_job = None
+        self.wallpaper_pending = False
+        self.wallpaper_timer = 0
+        self.wallpaper_error = None
+        self.wallpaper_monitor = None
+        self.monitored_wallpaper_uri = None
         self.iface.connect("changed::gtk-theme", self.on_changed)
         self.iface.connect("changed::color-scheme", self.on_changed)
+        self.background = Gio.Settings.new("org.gnome.desktop.background")
+        for key in ("picture-uri", "picture-uri-dark", "picture-options",
+                    "primary-color", "secondary-color", "color-shading-type"):
+            self.background.connect(f"changed::{key}", self.on_wallpaper_changed)
         self.connection = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         self.policy_uuids = frozenset(
             managed_glass.policy_extension_uuids("46") +
@@ -65,6 +76,112 @@ class Sync:
             "org.gnome.Shell.Extensions", "org.gnome.Shell.Extensions",
             "ExtensionStateChanged", "/org/gnome/Shell/Extensions", None,
             Gio.DBusSignalFlags.NONE, self.on_extension_changed)
+        self.connection.signal_subscribe(
+            "org.gnome.Mutter.DisplayConfig", "org.gnome.Mutter.DisplayConfig",
+            "MonitorsChanged", "/org/gnome/Mutter/DisplayConfig", None,
+            Gio.DBusSignalFlags.NONE, self.on_monitors_changed)
+
+    def on_wallpaper_changed(self, _settings, _key):
+        if (_key in ("picture-uri", "picture-uri-dark")
+                and self.iface.get_string("gtk-theme") in (LIGHT, DARK)):
+            self.watch_wallpaper_file()
+        self.queue_wallpaper()
+
+    def on_monitors_changed(self, *_args):
+        self.queue_wallpaper()
+
+    def watch_wallpaper_file(self):
+        key = ("picture-uri-dark" if self.iface.get_string("color-scheme") == "prefer-dark"
+               else "picture-uri")
+        uri = self.background.get_string(key)
+        if uri == self.monitored_wallpaper_uri:
+            return
+        if self.wallpaper_monitor is not None:
+            self.wallpaper_monitor.cancel()
+        self.wallpaper_monitor = None
+        self.monitored_wallpaper_uri = None
+        file = Gio.File.new_for_uri(uri)
+        if file.get_path() is None:
+            return
+        try:
+            self.wallpaper_monitor = file.monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
+            self.wallpaper_monitor.connect("changed", self.on_wallpaper_file_changed)
+            self.monitored_wallpaper_uri = uri
+        except GLib.Error as exc:
+            self.report_wallpaper_error(f"Could not monitor wallpaper file: {exc}")
+
+    def on_wallpaper_file_changed(self, _monitor, _file, _other_file, event):
+        if event in (Gio.FileMonitorEvent.DELETED, Gio.FileMonitorEvent.MOVED,
+                     Gio.FileMonitorEvent.MOVED_OUT):
+            self.monitored_wallpaper_uri = None
+            self.watch_wallpaper_file()
+        self.queue_wallpaper()
+
+    def queue_wallpaper(self, delay=800):
+        if self.iface.get_string("gtk-theme") not in (LIGHT, DARK):
+            return
+        self.wallpaper_pending = True
+        if self.wallpaper_job is not None:
+            return
+        if self.wallpaper_timer:
+            GLib.source_remove(self.wallpaper_timer)
+        self.wallpaper_timer = GLib.timeout_add(delay, self.start_wallpaper)
+
+    def start_wallpaper(self):
+        self.wallpaper_timer = 0
+        if self.iface.get_string("gtk-theme") not in (LIGHT, DARK):
+            self.wallpaper_pending = False
+            return GLib.SOURCE_REMOVE
+        self.wallpaper_pending = False
+        try:
+            self.wallpaper_job = Gio.Subprocess.new(
+                [sys.executable, str(Path(__file__).resolve().parent.parent /
+                                     "src/yaru_glass/overview_wallpaper.py")],
+                Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE)
+            self.wallpaper_job.communicate_utf8_async(None, None, self.wallpaper_finished, None)
+        except GLib.Error as exc:
+            self.wallpaper_job = None
+            self.report_wallpaper_error(str(exc))
+        return GLib.SOURCE_REMOVE
+
+    def wallpaper_finished(self, process, result, _user_data):
+        self.wallpaper_job = None
+        try:
+            _, _stdout, stderr = process.communicate_utf8_finish(result)
+            if not process.get_successful():
+                if process.get_if_exited() and process.get_exit_status() == 75:
+                    self.queue_wallpaper(delay=2000)
+                    return
+                self.report_wallpaper_error(stderr.strip() or "Overview wallpaper worker failed.")
+            else:
+                if stderr.strip():
+                    log(f"Overview wallpaper: {stderr.strip()}")
+                self.wallpaper_error = None
+        except GLib.Error as exc:
+            self.report_wallpaper_error(str(exc))
+        if self.wallpaper_pending:
+            self.queue_wallpaper()
+
+    def report_wallpaper_error(self, message):
+        log(f"ERROR updating Overview wallpaper: {message}")
+        if message == self.wallpaper_error:
+            return
+        self.wallpaper_error = message
+        diagnostics.event("wallpaper", "apply", "failure", level="ERROR", error=RuntimeError(message))
+        self.connection.call(
+            "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+            "org.freedesktop.Notifications", "Notify",
+            GLib.Variant("(susssasa{sv}i)", (
+                "Yaru Glass", 0, "dialog-warning", "Overview wallpaper",
+                "Could not update the Overview wallpaper. Check the Yaru Glass logs.",
+                [], {}, -1)),
+            None, Gio.DBusCallFlags.NONE, 5000, None, self.wallpaper_notification_finished, None)
+
+    def wallpaper_notification_finished(self, connection, result, _user_data):
+        try:
+            connection.call_finish(result)
+        except GLib.Error as exc:
+            log(f"ERROR showing Overview wallpaper notification: {exc}")
 
     def on_extension_changed(self, _connection, _sender, _path, _interface, _signal, parameters,
                              _user_data=None):
@@ -123,9 +240,30 @@ class Sync:
             log(f"shell theme -> {name}")
         self.link_gtk4()
         self.update_glass(True)
+        self.watch_wallpaper_file()
+        self.queue_wallpaper()
+
     def deactivate(self) -> None:
         diagnostics.event("sync", "deactivate", "requested", level="DEBUG")
+        if self.wallpaper_timer:
+            GLib.source_remove(self.wallpaper_timer)
+            self.wallpaper_timer = 0
+        self.wallpaper_pending = False
+        if self.wallpaper_monitor is not None:
+            self.wallpaper_monitor.cancel()
+            self.wallpaper_monitor = None
+            self.monitored_wallpaper_uri = None
         self.update_glass(False)
+        try:
+            CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+            with operation_lock.locked(), (CONFIG_DIR / "build.lock").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                if self.iface.get_string("gtk-theme") not in (LIGHT, DARK):
+                    overview_wallpaper.restore()
+        except (*managed_glass.ERRORS, RuntimeError) as exc:
+            self.last_error = str(exc)
+            log(f"ERROR restoring Overview blur: {exc}")
+            diagnostics.event("wallpaper", "restore", "failure", level="ERROR", error=exc)
         if self.user_theme and self.user_theme.get_string("name") in (LIGHT, DARK):
             self.user_theme.set_string("name", "")
             log("shell theme -> default")
@@ -181,8 +319,11 @@ def main() -> None:
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
         with operation_lock.locked(), (CONFIG_DIR / "build.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
+            overview_wallpaper.restore()
             managed_glass.restore()
             wallpapers.restore()
+        if "--remove-overview-cache" in sys.argv:
+            overview_wallpaper.remove_cache()
         return
     sync = Sync()
     sync.changed.add("color-scheme")

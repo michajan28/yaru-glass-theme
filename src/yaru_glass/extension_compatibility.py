@@ -18,9 +18,9 @@ RELEASES = {
         "user-theme@gnome-shell-extensions.gcampax.github.com": {
             "version": 60, "version_tag": "61748",
         },
-        "blur-my-shell@aunetx": {"version": 77, "version_tag": "77413"},
+        "blur-my-shell@aunetx": {"version": 80, "version_tag": "80151"},
         "just-perfection-desktop@just-perfection": {
-            "version": 37, "version_tag": "74466",
+            "version": 38, "version_tag": "79677",
         },
         "auto-theme-switcher@amritashan.github.io": {
             "version": 11, "version_tag": "72675",
@@ -31,15 +31,18 @@ RELEASES = {
         "user-theme@gnome-shell-extensions.gcampax.github.com": {
             "version": 79, "version_tag": "75092",
         },
-        "blur-my-shell@aunetx": {"version": 77, "version_tag": "77413"},
+        "blur-my-shell@aunetx": {"version": 80, "version_tag": "80151"},
         "just-perfection-desktop@just-perfection": {
-            "version": 37, "version_tag": "74466",
+            "version": 38, "version_tag": "79677",
         },
         "auto-theme-switcher@amritashan.github.io": {
             "version": 11, "version_tag": "72675",
         },
     },
 }
+
+# Existing v77 installations remain supported; new installations use v80.
+ADDITIONAL_VERSIONS = {"blur-my-shell@aunetx": {77}}
 
 # Ubuntu publishes the Shell 50 dock and AppIndicators in one package; Noble
 # still publishes separate packages. These are package archive versions, not
@@ -157,18 +160,18 @@ def release_for(uuid: str, shell_version: str) -> Mapping[str, object]:
 def validate_extension_metadata(
     uuid: str, metadata: Mapping[str, object], shell_version: str,
 ) -> None:
-    """Validate extension.json metadata against the exact supported release."""
+    """Validate metadata against the supported releases for this Shell."""
     release = release_for(uuid, shell_version)
     if metadata.get("uuid") != uuid:
         raise ExtensionCompatibilityError(
             f"{uuid}: extension metadata UUID is {metadata.get('uuid')!r}"
         )
     version = metadata.get("version")
-    if isinstance(version, bool) or version != release["version"]:
+    supported_versions = {release["version"], *ADDITIONAL_VERSIONS.get(uuid, ())}
+    if isinstance(version, bool) or not isinstance(version, (int, float)) or version not in supported_versions:
         raise ExtensionCompatibilityError(
-            f"{uuid}: found version {version!r}; GNOME Shell {shell_version} requires "
-            f"exact version {release['version']}. Install that release manually; Yaru Glass "
-            "will not replace or downgrade an existing extension."
+            f"{uuid}: found version {version!r}; Yaru Glass supports versions "
+            f"{', '.join(map(str, sorted(supported_versions)))} on GNOME Shell {shell_version}."
         )
     shell_versions = metadata.get("shell-version")
     if not isinstance(shell_versions, list) or str(shell_version) not in shell_versions:
@@ -311,10 +314,11 @@ def validate_running_extension(
         return
     version = info.get("version")
     release = release_for(uuid, shell_version)
-    if isinstance(version, bool) or version != release["version"]:
+    supported_versions = {release["version"], *ADDITIONAL_VERSIONS.get(uuid, ())}
+    if isinstance(version, bool) or not isinstance(version, (int, float)) or version not in supported_versions:
         raise ExtensionCompatibilityError(
-            f"{uuid}: running version {version!r}; GNOME Shell {shell_version} requires "
-            f"exact version {release['version']}"
+            f"{uuid}: running version {version!r}; Yaru Glass supports versions "
+            f"{', '.join(map(str, sorted(supported_versions)))} on GNOME Shell {shell_version}"
         )
 
 
