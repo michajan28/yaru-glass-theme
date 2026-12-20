@@ -79,7 +79,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
-            python3-gi gjs gnome-shell yaru-theme-gtk yaru-theme-gnome-shell \
+            python3-gi python3-pil gjs gnome-shell yaru-theme-gtk yaru-theme-gnome-shell \
             dconf-cli dbus-daemon libglib2.0-bin fontconfig
 
       - name: Run Python test suite

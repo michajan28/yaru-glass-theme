@@ -35,7 +35,15 @@ class ExtensionCompatibilityTests(unittest.TestCase):
     def test_exact_release_candidates_are_pinned_per_shell(self):
         self.assertEqual(
             compatibility.RELEASES["46"]["blur-my-shell@aunetx"],
-            {"version": 77, "version_tag": "77413"},
+            {"version": 80, "version_tag": "80151"},
+        )
+        self.assertEqual(
+            compatibility.RELEASES["46"]["just-perfection-desktop@just-perfection"],
+            {"version": 38, "version_tag": "79677"},
+        )
+        self.assertEqual(
+            compatibility.RELEASES["50"]["just-perfection-desktop@just-perfection"],
+            {"version": 38, "version_tag": "79677"},
         )
         self.assertEqual(
             compatibility.RELEASES["50"]["user-theme@gnome-shell-extensions.gcampax.github.com"],
@@ -84,9 +92,12 @@ class ExtensionCompatibilityTests(unittest.TestCase):
         compatibility.validate_extension_metadata(
             "blur-my-shell@aunetx", metadata, "46",
         )
+        compatibility.validate_extension_metadata(
+            "blur-my-shell@aunetx", {**metadata, "version": 80}, "46",
+        )
         for field, value, message in (
             ("uuid", "other@example", "UUID"),
-            ("version", 76, "exact version 77"),
+            ("version", 76, "supports versions 77, 80"),
             ("shell-version", ["50"], "does not declare GNOME Shell 46"),
         ):
             with self.subTest(field=field), self.assertRaisesRegex(
@@ -102,7 +113,12 @@ class ExtensionCompatibilityTests(unittest.TestCase):
             {"uuid": "blur-my-shell@aunetx", "version": 77, "state": 1},
             "50",
         )
-        with self.assertRaisesRegex(compatibility.ExtensionCompatibilityError, "version 77"):
+        compatibility.validate_running_extension(
+            "blur-my-shell@aunetx",
+            {"uuid": "blur-my-shell@aunetx", "version": 80.0, "state": 1},
+            "46",
+        )
+        with self.assertRaisesRegex(compatibility.ExtensionCompatibilityError, "versions 77, 80"):
             compatibility.validate_running_extension(
                 "blur-my-shell@aunetx", {"version": 76}, "50",
             )
@@ -208,13 +224,13 @@ class ExtensionCompatibilityTests(unittest.TestCase):
         self.assertEqual(
             installer["release_url"]("blur-my-shell@aunetx", "46"),
             "https://extensions.gnome.org/download-extension/"
-            "blur-my-shell@aunetx.shell-extension.zip?version_tag=77413",
+            "blur-my-shell@aunetx.shell-extension.zip?version_tag=80151",
         )
         archive = io.BytesIO()
         with zipfile.ZipFile(archive, "w") as package:
             package.writestr("metadata.json", json.dumps({
                 "uuid": "blur-my-shell@aunetx",
-                "version": 77,
+                "version": 80,
                 "shell-version": ["46", "50"],
                 "settings-schema": "org.gnome.shell.extensions.blur-my-shell",
             }))
@@ -227,13 +243,13 @@ class ExtensionCompatibilityTests(unittest.TestCase):
         archive.seek(0)
         with patch.object(installer["urllib"].request, "urlopen", return_value=archive) as urlopen:
             installer["fetch_release"]("blur-my-shell@aunetx", "46")
-        self.assertIn("version_tag=77413", urlopen.call_args.args[0].full_url)
+        self.assertIn("version_tag=80151", urlopen.call_args.args[0].full_url)
 
         incomplete = io.BytesIO()
         with zipfile.ZipFile(incomplete, "w") as package:
             package.writestr("metadata.json", json.dumps({
                 "uuid": "blur-my-shell@aunetx",
-                "version": 77,
+                "version": 80,
                 "shell-version": ["46"],
                 "settings-schema": "org.gnome.shell.extensions.blur-my-shell",
             }))
@@ -248,7 +264,7 @@ class ExtensionCompatibilityTests(unittest.TestCase):
             ):
                 installer["fetch_release"]("blur-my-shell@aunetx", "46")
 
-    def test_mismatched_existing_extension_fails_before_download(self):
+    def test_mismatched_existing_extension_is_queued_for_replacement(self):
         installer = runpy.run_path(str(ROOT / "bin/install-extensions.py"), run_name="installer_test")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -259,18 +275,74 @@ class ExtensionCompatibilityTests(unittest.TestCase):
                 "version": 76,
                 "shell-version": ["46", "50"],
             }))
+            archive = b"validated archive"
             with patch.object(compatibility, "USER_EXTENSIONS", root / "user"), \
                  patch.object(compatibility, "SYSTEM_EXTENSIONS", root / "system"), \
                  patch.dict(installer["prepare_extensions"].__globals__, {
                      "validate_ubuntu_installs": lambda _version: None,
-                     "fetch_release": Mock(),
+                     "USER_EXTENSIONS": root / "user",
+                     "fetch_release": Mock(return_value=archive),
                  }):
                 fetch = installer["prepare_extensions"].__globals__["fetch_release"]
-                with self.assertRaisesRegex(
-                    compatibility.ExtensionCompatibilityError, "exact version 77",
-                ):
-                    installer["prepare_extensions"](["blur-my-shell@aunetx"], "46")
-                fetch.assert_not_called()
+                prepared = installer["prepare_extensions"](
+                    ["blur-my-shell@aunetx"], "46",
+                )
+                fetch.assert_called_once_with("blur-my-shell@aunetx", "46")
+            self.assertEqual(prepared["blur-my-shell@aunetx"], archive)
+
+    def test_existing_bms_80_is_retained_without_download(self):
+        installer = runpy.run_path(str(ROOT / "bin/install-extensions.py"), run_name="installer_test")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            extension = root / "user" / "blur-my-shell@aunetx"
+            schemas = extension / "schemas"
+            schemas.mkdir(parents=True)
+            (extension / "metadata.json").write_text(json.dumps({
+                "uuid": "blur-my-shell@aunetx",
+                "version": 80,
+                "shell-version": ["46", "50"],
+                "settings-schema": "org.gnome.shell.extensions.blur-my-shell",
+            }))
+            for schema_id, keys in compatibility.REQUIRED_SCHEMA_KEYS[
+                "blur-my-shell@aunetx"
+            ].items():
+                (schemas / f"{schema_id}.gschema.xml").write_text(schema_xml(schema_id, keys))
+            with patch.object(compatibility, "USER_EXTENSIONS", root / "user"), \
+                 patch.object(compatibility, "SYSTEM_EXTENSIONS", root / "system"), \
+                 patch.dict(installer["prepare_extensions"].__globals__, {
+                     "validate_ubuntu_installs": lambda _version: None,
+                     "USER_EXTENSIONS": root / "user",
+                     "fetch_release": Mock(),
+                 }):
+                prepared = installer["prepare_extensions"](["blur-my-shell@aunetx"], "46")
+                installer["prepare_extensions"].__globals__["fetch_release"].assert_not_called()
+            self.assertIsNone(prepared["blur-my-shell@aunetx"])
+            self.assertEqual(json.loads((extension / "metadata.json").read_text())["version"], 80)
+
+    def test_validate_only_leaves_incompatible_extension_unchanged(self):
+        installer = runpy.run_path(str(ROOT / "bin/install-extensions.py"), run_name="installer_test")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            extension = root / "user" / "blur-my-shell@aunetx"
+            extension.mkdir(parents=True)
+            (extension / "metadata.json").write_text(json.dumps({
+                "uuid": "blur-my-shell@aunetx",
+                "version": 80,
+                "shell-version": ["50"],
+            }))
+            with patch.object(compatibility, "USER_EXTENSIONS", root / "user"), \
+                 patch.object(compatibility, "SYSTEM_EXTENSIONS", root / "system"), \
+                 patch.dict(installer["prepare_extensions"].__globals__, {
+                     "validate_ubuntu_installs": lambda _version: None,
+                     "USER_EXTENSIONS": root / "user",
+                     "fetch_release": Mock(),
+                 }):
+                prepared = installer["prepare_extensions"](
+                    ["blur-my-shell@aunetx"], "46", validate_only=True,
+                )
+                installer["prepare_extensions"].__globals__["fetch_release"].assert_not_called()
+            self.assertIsNone(prepared["blur-my-shell@aunetx"])
+            self.assertEqual(json.loads((extension / "metadata.json").read_text())["version"], 80)
 
     def test_unavailable_optional_release_is_explicitly_skipped(self):
         installer = runpy.run_path(str(ROOT / "bin/install-extensions.py"), run_name="installer_test")
@@ -325,11 +397,75 @@ class ExtensionCompatibilityTests(unittest.TestCase):
             self.assertFalse((root / "cache/yaru-glass/extensions").exists() and
                              any((root / "cache/yaru-glass/extensions").iterdir()))
 
+    def test_install_forces_exact_release_over_incompatible_user_copy_without_claiming_ownership(self):
+        installer = runpy.run_path(str(ROOT / "bin/install-extensions.py"), run_name="installer_test")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            user_extensions = root / "user"
+            extension = user_extensions / "blur-my-shell@aunetx"
+            extension.mkdir(parents=True)
+            (extension / "metadata.json").write_text(json.dumps({
+                "uuid": "blur-my-shell@aunetx",
+                "version": 80,
+                "shell-version": ["50"],
+            }))
+            with patch.dict(installer["install_prepared"].__globals__, {
+                 "USER_EXTENSIONS": user_extensions,
+                 "SYSTEM_EXTENSIONS": root / "system",
+            }), \
+                 patch.object(compatibility, "USER_EXTENSIONS", user_extensions), \
+                 patch.object(compatibility, "SYSTEM_EXTENSIONS", root / "system"), \
+                 patch.dict("os.environ", {"XDG_CACHE_HOME": str(root / "cache")}):
+                def install(command, check):
+                    if command[:3] == ["gnome-extensions", "install", "--force"]:
+                        extension = user_extensions / "blur-my-shell@aunetx"
+                        schemas = extension / "schemas"
+                        schemas.mkdir(exist_ok=True)
+                        (extension / "metadata.json").write_text(json.dumps({
+                            "uuid": "blur-my-shell@aunetx",
+                            "version": 77,
+                            "shell-version": ["46", "50"],
+                            "settings-schema": "org.gnome.shell.extensions.blur-my-shell",
+                        }))
+                        for schema_id, keys in compatibility.REQUIRED_SCHEMA_KEYS[
+                            "blur-my-shell@aunetx"
+                        ].items():
+                            (schemas / f"{schema_id}.gschema.xml").write_text(
+                                schema_xml(schema_id, keys),
+                            )
+
+                state = root / "state" / "installed.txt"
+                with patch.object(installer["subprocess"], "run", side_effect=install) as command:
+                    requires_relogin = installer["install_prepared"](
+                        "blur-my-shell@aunetx", b"archive", "46", state,
+                    )
+            self.assertIn("--force", command.call_args_list[0].args[0])
+            self.assertTrue(requires_relogin)
+            self.assertFalse(state.exists())
+            self.assertEqual(json.loads((extension / "metadata.json").read_text())["version"], 77)
+            self.assertFalse((root / "cache/yaru-glass/extensions").exists() and
+                             any((root / "cache/yaru-glass/extensions").iterdir()))
+
+    def test_main_requests_relogin_after_replacing_incompatible_extension(self):
+        installer = runpy.run_path(str(ROOT / "bin/install-extensions.py"), run_name="installer_test")
+        main_globals = installer["main"].__wrapped__.__globals__
+        with patch.dict(main_globals, {
+            "running_shell_version": lambda: "46",
+            "prepare_extensions": lambda _uuids, _version, validate_only=False: {
+                "blur-my-shell@aunetx": b"archive",
+            },
+            "install_prepared": lambda _uuid, _contents, _version, _state: True,
+        }), patch.object(sys, "argv", [
+            "install-extensions.py", "/tmp/installed-extensions.txt", "blur-my-shell@aunetx",
+        ]):
+            self.assertEqual(installer["main"](), 2)
+
     def test_installer_options_keep_extension_mutations_scoped(self):
         installer = (ROOT / "scripts/install.sh").read_text()
         self.assertIn("--no-extensions) DO_EXT=0 ;;", installer)
         self.assertIn("--theme-only) DO_PROFILE=0 DO_EXT=0 ;;", installer)
         self.assertIn('if [[ $DO_EXT -eq 1 ]]; then', installer)
+        self.assertIn("Log out and back in, then rerun this installer", installer)
         self.assertNotIn("dconf write \"$EXT_PATH/auto-theme-switcher/", installer)
 
 

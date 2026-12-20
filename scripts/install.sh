@@ -37,7 +37,7 @@ SYSTEM_EXTENSIONS=(ubuntu-dock@ubuntu.com ubuntu-appindicators@ubuntu.com)
 APT_PACKAGES=(
   yaru-theme-gtk yaru-theme-gnome-shell yaru-theme-icon yaru-theme-sound
   gnome-shell-extension-manager
-  python3 python3-gi gir1.2-glib-2.0 gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-gdkpixbuf-2.0 libglib2.0-bin dconf-cli
+  python3 python3-gi python3-pil gir1.2-glib-2.0 gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-gdkpixbuf-2.0 libglib2.0-bin dconf-cli
   curl unzip fontconfig
 )
 APT_EXTENSION_PACKAGES=()
@@ -251,7 +251,17 @@ before_count=$( [[ -f "$NEW_EXT_FILE" ]] && wc -l < "$NEW_EXT_FILE" || echo 0 )
 ACTIVATION_RELOGIN=0
 if [[ $DO_EXT -eq 1 ]]; then
   step "GNOME Shell extensions"
-  /usr/bin/python3 "$DEST/bin/install-extensions.py" "$NEW_EXT_FILE" "${EXTENSIONS[@]}"
+  if /usr/bin/python3 "$DEST/bin/install-extensions.py" "$NEW_EXT_FILE" "${EXTENSIONS[@]}"; then
+    :
+  else
+    extension_status=$?
+    if [[ $extension_status -eq 2 ]]; then
+      warn "An incompatible extension was replaced with the approved GNOME release."
+      warn "Log out and back in, then rerun this installer to finish activating Yaru Glass."
+      exit 2
+    fi
+    die "GNOME Shell extension installation failed; inspect the error above and retry."
+  fi
   ACTIVATE_EXTENSIONS=()
   for uuid in "${EXTENSIONS[@]}" "${SYSTEM_EXTENSIONS[@]}"; do
     [[ "$uuid" == lockscreen@yaru-glass ]] && continue
@@ -270,6 +280,11 @@ if [[ $DO_EXT -eq 1 ]]; then
         die "GNOME Shell could not enable the requested extensions; inspect Shell logs and retry."
       fi
     fi
+  fi
+  if [[ $ACTIVATION_RELOGIN -eq 1 ]]; then
+    warn "GNOME Shell has not loaded the approved extension version yet."
+    warn "Log out and back in, then rerun this installer to finish activating Yaru Glass."
+    exit 2
   fi
 elif [[ $DO_PROFILE -eq 1 && ( "$SHELL_VERSION" == 46 || "$SHELL_VERSION" == 50 ) ]]; then
   /usr/bin/python3 "$DEST/bin/install-extensions.py" --validate-only "${EXTENSIONS[@]}"
@@ -309,9 +324,9 @@ if [[ $DO_PROFILE -eq 1 && ( "$SHELL_VERSION" == 46 || "$SHELL_VERSION" == 50 ) 
       continue
     fi
     if [[ "$name" == blur-my-shell ]]; then
-      # Managed Glass owns its exact BMS pipelines; curated release-independent
-      # profile data must not replace them with legacy Gaussian/refraction effects.
-      sed '/^pipelines=/d' "$f" | dconf load "$EXT_PATH/$name/"
+      # Managed effects own the pipelines and Overview blur setting.
+      awk '/^\[/{section=$0} !/^pipelines=/ && !(section=="[overview]" && /^blur=/)' "$f" |
+        dconf load "$EXT_PATH/$name/"
     else
       dconf load "$EXT_PATH/$name/" < "$f"
     fi

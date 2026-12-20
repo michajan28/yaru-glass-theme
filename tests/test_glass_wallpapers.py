@@ -1,4 +1,5 @@
 import copy
+from contextlib import nullcontext
 import json
 import os
 import re
@@ -15,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src/yaru_glass"))
 sys.path.insert(0, str(ROOT / "scripts"))
 import managed_glass as glass
+import overview_wallpaper as overview
 import wallpapers
 import theme_settings
 import build
@@ -27,6 +29,126 @@ def setUpModule():
     environment = patch.dict(os.environ, {"XDG_STATE_HOME": state.name})
     environment.start()
     unittest.addModuleCleanup(environment.stop)
+
+
+class OverviewWallpaperTests(unittest.TestCase):
+    def test_wallpaper_is_rendered_on_each_monitor(self):
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "wallpaper.png"
+            Image.new("RGB", (200, 100), (180, 20, 20)).save(path)
+            result = overview.render({
+                "path": str(path), "option": "zoom", "color": "#000000",
+                "secondary_color": "#000000", "shading": "solid",
+                "monitors": [(0, 0, 100, 100), (100, 0, 120, 100)],
+            })
+            self.assertEqual(result.size, (220, 100))
+            self.assertEqual(result.getpixel((50, 50)), (180, 20, 20))
+            self.assertEqual(result.getpixel((160, 50)), (180, 20, 20))
+
+    def test_gnome_16_bit_background_color(self):
+        self.assertEqual(overview.parse_color("#ffff80000000"), (255, 128, 0))
+
+    def test_blur_is_restored_only_while_still_owned(self):
+        with tempfile.TemporaryDirectory() as directory:
+            backup = Path(directory) / "backup.json"
+            state = {"value": "true"}
+
+            def write(_key, value):
+                state["value"] = value
+
+            with patch.object(overview, "BACKUP", backup), \
+                    patch.object(glass, "read_key", side_effect=lambda _key: state["value"]), \
+                    patch.object(glass, "write_key", side_effect=write) as writer:
+                self.assertTrue(overview.disable_overview_blur())
+                self.assertEqual(state["value"], "false")
+                overview.restore()
+                self.assertEqual(state["value"], "true")
+                self.assertFalse(backup.exists())
+
+                overview.disable_overview_blur()
+                state["value"] = "true"
+                writer.reset_mock()
+                overview.restore()
+                writer.assert_not_called()
+                self.assertFalse(backup.exists())
+
+    def test_partial_blur_write_is_rolled_back(self):
+        with tempfile.TemporaryDirectory() as directory:
+            backup = Path(directory) / "backup.json"
+            state = {"value": "true"}
+
+            def write(_key, value):
+                state["value"] = value
+                if value == "false":
+                    raise subprocess.CalledProcessError(1, "dconf")
+
+            with patch.object(overview, "BACKUP", backup), \
+                    patch.object(glass, "read_key", side_effect=lambda _key: state["value"]), \
+                    patch.object(glass, "write_key", side_effect=write):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    overview.disable_overview_blur()
+                self.assertEqual(state["value"], "true")
+                self.assertFalse(backup.exists())
+
+    def test_theme_change_during_render_does_not_change_blur_or_css(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data = {"theme": "Yaru-Glass", "path": "wallpaper"}
+            with patch.object(overview, "CACHE", root), \
+                    patch.object(overview, "CONFIG_DIR", root), \
+                    patch.object(overview, "MANIFEST", root / "current.json"), \
+                    patch.object(overview, "snapshot", side_effect=[data, None]), \
+                    patch.object(overview, "render", return_value=Mock()), \
+                    patch.object(overview.operation_lock, "locked", return_value=nullcontext()), \
+                    patch.object(overview, "disable_overview_blur") as disable:
+                overview.refresh()
+                disable.assert_not_called()
+                self.assertFalse((root / "current.json").exists())
+
+    def test_failed_css_update_restores_previous_appearance_and_blur(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            themes = root / "themes"
+            for variant in build.VARIANTS:
+                path = themes / variant["name"] / "gnome-shell/gnome-shell.css"
+                path.parent.mkdir(parents=True)
+                path.write_text("previous css")
+            manifest = root / "current.json"
+            manifest.write_text('{"image": "previous"}\n')
+            state = {"value": "true"}
+            data = {"theme": "Yaru-Glass", "path": "wallpaper"}
+
+            def write(_key, value):
+                state["value"] = value
+
+            def fail_build(_variant, out, *_args, **_kwargs):
+                (out / "gnome-shell/gnome-shell.css").write_text("partial css")
+                raise OSError("build failed")
+
+            with patch.object(overview, "CACHE", root), \
+                    patch.object(overview, "CONFIG_DIR", root), \
+                    patch.object(overview, "MANIFEST", manifest), \
+                    patch.object(overview, "BACKUP", root / "backup.json"), \
+                    patch.object(overview, "snapshot", side_effect=[data, data]), \
+                    patch.object(overview, "render", return_value=Mock()), \
+                    patch.object(overview.operation_lock, "locked", return_value=nullcontext()), \
+                    patch.object(glass, "read_key", side_effect=lambda _key: state["value"]), \
+                    patch.object(glass, "write_key", side_effect=write), \
+                    patch.object(build, "THEMES_DIR", themes), \
+                    patch.object(build, "load_settings", return_value={
+                        "transparency": 25, "glass_mode": "frost", "solid": False,
+                        "readability_boost": False}), \
+                    patch.object(build, "build_shell", side_effect=fail_build), \
+                    patch.object(build, "reload_shell_theme"):
+                with self.assertRaisesRegex(RuntimeError, "previous appearance restored"):
+                    overview.refresh()
+            self.assertEqual(state["value"], "true")
+            self.assertEqual(manifest.read_text(), '{"image": "previous"}\n')
+            for variant in build.VARIANTS:
+                self.assertEqual((themes / variant["name"] / "gnome-shell/gnome-shell.css").read_text(),
+                                 "previous css")
 
 
 class PipelineSerializationTests(unittest.TestCase):

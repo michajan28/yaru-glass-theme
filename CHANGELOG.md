@@ -7,6 +7,26 @@ record them. Validation dates are not treated as publication dates.
 
 ## Unreleased
 
+## 2.4.1
+
+GNOME Overview wallpaper and light-mode folder fixes. See
+[release evidence and limits](docs/RELEASE-2.4.1.md).
+
+### Fixed
+
+- Synchronize a softly blurred Overview wallpaper with GNOME's selected image
+  and monitor layout, avoiding live backdrop recursion.
+- Remove the inherited opaque background from application icons in Overview
+  while retaining folder surfaces and interactive states.
+- Match open folder titles, icons, and controls to the selected light/dark palette.
+- Improve folder page-navigation arrow contrast and hover/focus feedback.
+- Accept Blur my Shell v80 on GNOME 46 and 50 without replacing it with v77;
+  new installations use v80 and existing v77 installations remain supported.
+- Replace incompatible user-installed GNOME Shell extensions with the exact
+  release approved for the detected GNOME version; preserve existing extension
+  settings and request a session reload before finishing the theme install.
+- Wrap long wallpaper paths in Settings instead of forcing an oversized window.
+
 ## 2.4.0
 
 Independent native Lock Screen companion. See

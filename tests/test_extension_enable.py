@@ -109,22 +109,60 @@ class ExtensionEnableTests(unittest.TestCase):
             def call_sync(self, *args):
                 uuid = args[4].unpack()[0]
                 self.calls.append(uuid)
-                return Variant("(a{sv})", ({"state": Variant("u", self.states[uuid])},))
+                state, version = self.states[uuid]
+                return Variant("(a{sv})", ({
+                    "state": Variant("u", state),
+                    "version": Variant("u", version),
+                },))
 
-        connection = Connection({"active@example": 1})
+        uuid = "blur-my-shell@aunetx"
+        connection = Connection({uuid: (1, 77)})
         active, pending = self.helper["wait_for_activation"](
-            ["active@example"], timeout=0.01, interval=0.001, connection=connection,
+            [uuid], timeout=0.01, interval=0.001, connection=connection,
+            shell_version="46",
         )
-        self.assertEqual(active, ["active@example"])
+        self.assertEqual(active, [uuid])
         self.assertEqual(pending, [])
-        self.assertEqual(connection.calls, ["active@example"])
+        self.assertEqual(connection.calls, [uuid])
 
-        connection = Connection({"pending@example": 2})
+        connection = Connection({uuid: (2, 77)})
         active, pending = self.helper["wait_for_activation"](
-            ["pending@example"], timeout=0, connection=connection,
+            [uuid], timeout=0, connection=connection, shell_version="46",
         )
         self.assertEqual(active, [])
-        self.assertEqual(pending, ["pending@example"])
+        self.assertEqual(pending, [uuid])
+
+    def test_running_incompatible_version_is_relogin_pending(self):
+        uuid = "blur-my-shell@aunetx"
+
+        class Connection:
+            def call_sync(self, *args):
+                return Variant("(a{sv})", ({
+                    "state": Variant("u", 1),
+                    "version": Variant("u", 76),
+                },))
+
+        active, pending = self.helper["wait_for_activation"](
+            [uuid], timeout=0.01, interval=0.001, connection=Connection(), shell_version="46",
+        )
+        self.assertEqual(active, [])
+        self.assertEqual(pending, [uuid])
+
+    def test_running_bms_80_is_active_on_gnome_46(self):
+        uuid = "blur-my-shell@aunetx"
+
+        class Connection:
+            def call_sync(self, *args):
+                return Variant("(a{sv})", ({
+                    "state": Variant("u", 1),
+                    "version": Variant("u", 80),
+                },))
+
+        active, pending = self.helper["wait_for_activation"](
+            [uuid], timeout=0.01, connection=Connection(), shell_version="46",
+        )
+        self.assertEqual(active, [uuid])
+        self.assertEqual(pending, [])
 
     def test_shell_activation_error_is_not_mislabeled_as_relogin_pending(self):
         class Connection:
@@ -136,13 +174,14 @@ class ExtensionEnableTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "activation failed.*status role conflict"):
             self.helper["wait_for_activation"](
-                ["broken@example"], timeout=0.1, connection=Connection(),
+                ["broken@example"], timeout=0.1, connection=Connection(), shell_version="46",
             )
 
     def test_installer_uses_only_one_enable_request_path(self):
         installer = (ROOT / "scripts/install.sh").read_text()
         self.assertNotIn("gnome-extensions enable", installer)
         self.assertEqual(installer.count('"$DEST/bin/enable-extension.py"'), 1)
+        self.assertIn("GNOME Shell has not loaded the approved extension version yet", installer)
         self.assertIn('if [[ $activation_status -eq 2 ]]; then', installer)
         self.assertIn("ACTIVATION_RELOGIN=1", installer)
         self.assertIn("after_count > before_count || ACTIVATION_RELOGIN", installer)

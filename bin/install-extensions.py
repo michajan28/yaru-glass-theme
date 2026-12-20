@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Install exact, approved GNOME Shell extension releases without replacing installs.
+"""Install exact GNOME Shell extension releases approved for the running version.
 
 usage: install-extensions.py STATE_FILE UUID [UUID ...]
        install-extensions.py --validate-only UUID [UUID ...]
 New user-owned installs are recorded in STATE_FILE for uninstall.sh.
+Exit status 2 means an incompatible installed copy was replaced and a relogin
+is required before the theme installer can finish.
 """
 import io
 import json
@@ -62,6 +64,10 @@ def fetch_release(uuid: str, shell_version: str) -> bytes:
                     f"{uuid}: downloaded metadata is not an object"
                 )
             validate_extension_metadata(uuid, metadata, shell_version)
+            if metadata.get("version") != release_for(uuid, shell_version)["version"]:
+                raise ExtensionCompatibilityError(
+                    f"{uuid}: downloaded archive does not match the selected release"
+                )
             schema_id = metadata.get("settings-schema")
             if not isinstance(schema_id, str) or not schema_id:
                 raise ExtensionCompatibilityError(
@@ -80,12 +86,38 @@ def fetch_release(uuid: str, shell_version: str) -> bytes:
     return contents
 
 
-def validate_existing(uuid: str, shell_version: str) -> bool:
-    if installed_extension_path(uuid) is None:
+def validate_existing(
+    uuid: str, shell_version: str, *, validate_only: bool = False,
+) -> bool:
+    user_path = USER_EXTENSIONS / uuid
+    if user_path.is_symlink():
+        raise ExtensionCompatibilityError(
+            f"{uuid}: user extension path is a symlink; refusing to replace it"
+        )
+    if user_path.exists() and not user_path.is_dir():
+        raise ExtensionCompatibilityError(
+            f"{uuid}: user extension path is not a directory; refusing to replace it"
+        )
+    if user_path.is_dir() and not (user_path / "metadata.json").is_file():
+        raise ExtensionCompatibilityError(
+            f"{uuid}: user extension directory has no metadata.json; refusing to replace it"
+        )
+    extension_path = installed_extension_path(uuid)
+    if extension_path is None:
         return False
-    validate_installed_extension(uuid, shell_version)
+    try:
+        validate_installed_extension(uuid, shell_version)
+    except ExtensionCompatibilityError as error:
+        if extension_path == user_path:
+            action = "normal installation will replace it"
+        else:
+            action = "normal installation will install a compatible user copy"
+        if validate_only:
+            action = "validation-only mode leaves it unchanged"
+        print(f"  ! {uuid}: incompatible installed copy ({error}); {action}")
+        return False
     _extension_path, metadata = read_installed_metadata(uuid)
-    print(f"  ✓ {uuid} v{metadata['version']} (exact installed release)")
+    print(f"  ✓ {uuid} v{metadata['version']} (supported installed release)")
     return True
 
 
@@ -112,11 +144,13 @@ def prepare_extensions(
             prepared[uuid] = None
             continue
         release_for(uuid, shell_version)
-        if validate_existing(uuid, shell_version):
+        existing_path = installed_extension_path(uuid)
+        if validate_existing(uuid, shell_version, validate_only=validate_only):
             prepared[uuid] = None
             continue
         if validate_only:
-            print(f"  ! {uuid}: not installed; validation-only mode leaves it skipped")
+            if existing_path is None:
+                print(f"  ! {uuid}: not installed; validation-only mode leaves it skipped")
             prepared[uuid] = None
             continue
         try:
@@ -135,7 +169,35 @@ def prepare_extensions(
     return prepared
 
 
-def install_prepared(uuid: str, contents: bytes, shell_version: str, state: Path) -> None:
+def install_prepared(uuid: str, contents: bytes, shell_version: str, state: Path) -> bool:
+    user_path = USER_EXTENSIONS / uuid
+    if user_path.is_symlink():
+        raise ExtensionCompatibilityError(
+            f"{uuid}: user extension path is a symlink; refusing to replace it"
+        )
+    if user_path.exists() and not user_path.is_dir():
+        raise ExtensionCompatibilityError(
+            f"{uuid}: user extension path is not a directory; refusing to replace it"
+        )
+    if user_path.is_dir() and not (user_path / "metadata.json").is_file():
+        raise ExtensionCompatibilityError(
+            f"{uuid}: user extension directory has no metadata.json; refusing to replace it"
+        )
+
+    existing_path = installed_extension_path(uuid)
+    requires_relogin = False
+    if existing_path is not None:
+        try:
+            validate_installed_extension(uuid, shell_version)
+        except ExtensionCompatibilityError:
+            requires_relogin = True
+        else:
+            print(f"  ✓ {uuid}: compatible release is already installed; keeping it")
+            return False
+    replacing_user_copy = user_path.is_dir()
+    if replacing_user_copy:
+        print(f"  ! {uuid}: replacing the incompatible user copy with the approved release")
+
     cache_home = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
     cache_dir = cache_home / "yaru-glass/extensions"
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -143,13 +205,14 @@ def install_prepared(uuid: str, contents: bytes, shell_version: str, state: Path
     archive = cache_dir / f"{uuid.replace('@', '_')}-{release['version_tag']}.zip"
     archive.write_bytes(contents)
     try:
-        subprocess.run(["gnome-extensions", "install", str(archive)], check=True)
+        command = ["gnome-extensions", "install"]
+        if replacing_user_copy:
+            command.append("--force")
+        command.append(str(archive))
+        subprocess.run(command, check=True)
     finally:
         archive.unlink(missing_ok=True)
 
-    state.parent.mkdir(parents=True, exist_ok=True)
-    with state.open("a", encoding="utf-8") as state_file:
-        state_file.write(uuid + "\n")
     extension_path = validate_installed_extension(uuid, shell_version)
     _extension_path, metadata = read_installed_metadata(uuid)
     if extension_path != USER_EXTENSIONS / uuid:
@@ -160,11 +223,16 @@ def install_prepared(uuid: str, contents: bytes, shell_version: str, state: Path
     if schema_dir.is_dir() and any(schema_dir.glob("*.gschema.xml")):
         if not (schema_dir / "gschemas.compiled").exists():
             subprocess.run(["glib-compile-schemas", str(schema_dir)], check=True)
+    if not replacing_user_copy:
+        state.parent.mkdir(parents=True, exist_ok=True)
+        with state.open("a", encoding="utf-8") as state_file:
+            state_file.write(uuid + "\n")
     print(f"  + {uuid} v{metadata['version']} installed for GNOME Shell {shell_version}")
+    return requires_relogin
 
 
 @diagnostics.traced("extensions", "install")
-def main() -> None:
+def main() -> int:
     arguments = sys.argv[1:]
     validate_only = bool(arguments and arguments[0] == "--validate-only")
     if validate_only:
@@ -181,16 +249,28 @@ def main() -> None:
     try:
         shell_version = running_shell_version()
         prepared = prepare_extensions(uuids, shell_version, validate_only=validate_only)
+        requires_relogin = False
         if state is not None:
             if companion_extension.UUID in uuids:
                 companion_extension.install(shell_version, state)
             for uuid, contents in prepared.items():
                 if contents is not None:
-                    install_prepared(uuid, contents, shell_version, state)
+                    requires_relogin = (
+                        install_prepared(uuid, contents, shell_version, state)
+                        or requires_relogin
+                    )
     except ExtensionCompatibilityError as error:
         diagnostics.event("extensions", "compatibility", "failure", level="ERROR", error=error)
         sys.exit(f"Extension compatibility error: {error}")
+    if requires_relogin:
+        print(
+            "An incompatible extension was replaced. Log out and back in, then rerun "
+            "the installer to activate the approved release.",
+            file=sys.stderr,
+        )
+        return 2
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -9,7 +9,7 @@ import time
 import unittest
 import weakref
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src/yaru_glass"))
@@ -70,6 +70,15 @@ class SettingsUITests(unittest.TestCase):
                                   return_value={"enabled": False, "transparency": 25})
         files_load.start()
         self.addCleanup(files_load.stop)
+        wallpaper_background = Mock()
+        wallpaper_background.get_string.return_value = ""
+        background = patch.object(self.ui["wallpapers"], "background",
+                                  return_value=wallpaper_background)
+        background.start()
+        self.addCleanup(background.stop)
+        wallpaper_backup = patch.object(self.ui["wallpapers"], "read_backup", return_value={})
+        wallpaper_backup.start()
+        self.addCleanup(wallpaper_backup.stop)
         with patch.dict(self.ui["SettingsWindow"].__init__.__globals__, {
             "load_settings": lambda: {"transparency": 25, "glass_mode": "frost"},
             "load_app_appearance": lambda: {"enabled": False, "transparency": 25},
@@ -508,6 +517,13 @@ class SettingsUITests(unittest.TestCase):
             horizontal, vertical = page.get_policy()
             self.assertEqual(horizontal, Gtk.PolicyType.NEVER)
             self.assertEqual(vertical, Gtk.PolicyType.AUTOMATIC)
+
+    def test_long_wallpaper_paths_do_not_force_a_wide_settings_window(self):
+        label = self.window.wallpaper_labels["picture-uri"]
+        label.set_label("file:///" + "long-wallpaper-name" * 12 + ".png")
+        page = self.window.pages.get_child_by_name("wallpapers")
+        minimum, _natural, *_ = page.measure(Gtk.Orientation.HORIZONTAL, -1)
+        self.assertLessEqual(minimum, 360)
 
     def test_scale_and_debounce(self):
         window = self.window

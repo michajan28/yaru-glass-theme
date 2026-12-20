@@ -18,6 +18,7 @@ from extension_compatibility import (  # noqa: E402
     ExtensionCompatibilityError,
     running_shell_version,
     validate_installed_extension,
+    validate_running_extension,
     validate_ubuntu_extension,
 )
 import diagnostics
@@ -95,11 +96,12 @@ def extension_info(connection, uuid: str) -> dict:
 
 def wait_for_activation(
     uuids: Iterable[str], *, timeout: float = WAIT_SECONDS, interval: float = POLL_SECONDS,
-    connection=None,
+    connection=None, shell_version: str | None = None,
 ) -> tuple[list[str], list[str]]:
-    """Return active and pending UUIDs; fail promptly for reported Shell errors."""
+    """Return UUIDs active at the approved version, plus those needing a relogin."""
     if connection is None:
         connection = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    shell_version = shell_version or running_shell_version()
     requested = list(uuids)
     deadline = time.monotonic() + timeout
     pending = requested
@@ -113,6 +115,16 @@ def wait_for_activation(
                 continue
             state = info.get("state")
             if state == ACTIVE:
+                try:
+                    validate_running_extension(
+                        uuid,
+                        {"state": state, "version": info.get("version")},
+                        shell_version,
+                    )
+                except ExtensionCompatibilityError:
+                    still_pending.append(uuid)
+                else:
+                    continue
                 continue
             if state in (ERROR, OUT_OF_DATE):
                 detail = info.get("error") or info.get("error-message") or f"state {state}"
@@ -135,7 +147,7 @@ def main() -> int:
         uuids = validate_requested(sys.argv[1:], shell_version)
         settings = Gio.Settings.new("org.gnome.shell")
         request_enable(settings, uuids)
-        active, pending = wait_for_activation(uuids)
+        active, pending = wait_for_activation(uuids, shell_version=shell_version)
     except (ExtensionCompatibilityError, GLib.Error) as error:
         diagnostics.event("extensions", "activate", "failure", level="ERROR", error=error)
         print(f"Extension activation error: {error}", file=sys.stderr)
@@ -147,7 +159,7 @@ def main() -> int:
     if pending:
         diagnostics.event("extensions", "activate", "pending", level="WARNING", count=len(pending))
         print(
-            "    Activation request was accepted, but these extensions are not yet active: "
+            "    These extensions are not yet active at their approved GNOME versions: "
             + ", ".join(pending)
             + ". Log out/in to retry activation.",
             file=sys.stderr,

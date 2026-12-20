@@ -9,7 +9,8 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("GdkPixbuf", "2.0")
-from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk
+gi.require_version("Pango", "1.0")
+from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src/yaru_glass"))
@@ -332,10 +333,12 @@ class SettingsWindow(Adw.ApplicationWindow):
             self.wallpaper_previews[key] = preview
             row.append(preview)
             details = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, hexpand=True)
-            label = Gtk.Label(xalign=0, wrap=True, selectable=True, max_width_chars=34)
+            label = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
+                              selectable=True, max_width_chars=20)
             self.wallpaper_labels[key] = label
             details.append(label)
-            preview_error = Gtk.Label(xalign=0, wrap=True, max_width_chars=34)
+            preview_error = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
+                                      max_width_chars=20)
             preview_error.add_css_class("error")
             self.wallpaper_preview_errors[key] = preview_error
             details.append(preview_error)

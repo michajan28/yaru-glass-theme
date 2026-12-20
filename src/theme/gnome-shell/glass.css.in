@@ -480,26 +480,132 @@
 .app-folder {
   border-radius: 22px;
 }
+.overview-tile {
+  background-color: transparent;
+}
+.app-folder {
+  background-color: ${tile_bg};
+  color: ${fg};
+}
 .overview-tile:hover,
 .app-folder:hover {
   background-color: ${entry_hover};
+  color: ${fg};
 }
 .overview-tile:focus,
 .app-folder:focus {
   background-color: ${entry_focus};
+  color: ${fg};
   box-shadow: inset 0 0 0 2px ${accent};
 }
 .overview-tile:active,
 .app-folder:active {
   background-color: ${entry_focus};
+  color: ${fg};
+}
+.app-folder:highlighted,
+.app-folder:selected,
+.app-folder:checked {
+  background-color: ${tile_active};
+  color: ${fg};
+}
+.app-folder:focus:hover,
+.app-folder:highlighted:hover,
+.app-folder:selected:hover,
+.app-folder:checked:hover {
+  background-color: ${entry_hover};
+  color: ${fg};
+}
+.app-folder:active:hover,
+.app-folder:active:focus,
+.app-folder:highlighted:active,
+.app-folder:selected:active,
+.app-folder:checked:active {
+  background-color: ${tile_active};
+  color: ${fg};
+}
+.app-folder:insensitive {
+  background-color: ${tile_bg};
+  color: ${fg_dim};
 }
 .overview-tile .overview-icon.overview-icon-with-label > StBoxLayout {
   spacing: 8px;
 }
 .app-folder-dialog {
-  background-color: ${menu_bg};
+  background-color: ${dialog_bg};
+  color: ${fg};
   border: 1px solid ${glass_border};
   border-radius: 32px;
+}
+.app-folder-dialog .folder-name-label,
+.app-folder-dialog .folder-name-entry {
+  color: ${fg};
+}
+.app-folder-dialog .overview-tile {
+  background-color: transparent;
+  color: ${fg};
+}
+.app-folder-dialog .overview-tile:hover,
+.app-folder-dialog .overview-tile:focus,
+.app-folder-dialog .overview-tile:focus:hover {
+  background-color: ${hover_bg};
+  color: ${fg};
+}
+.app-folder-dialog .overview-tile:active,
+.app-folder-dialog .overview-tile:active:hover,
+.app-folder-dialog .overview-tile:active:focus,
+.app-folder-dialog .overview-tile:highlighted,
+.app-folder-dialog .overview-tile:selected,
+.app-folder-dialog .overview-tile:checked,
+.app-folder-dialog .overview-tile:highlighted:hover,
+.app-folder-dialog .overview-tile:selected:hover,
+.app-folder-dialog .overview-tile:checked:hover,
+.app-folder-dialog .overview-tile:highlighted:active,
+.app-folder-dialog .overview-tile:selected:active,
+.app-folder-dialog .overview-tile:checked:active {
+  background-color: ${tile_active};
+  color: ${fg};
+}
+.app-folder-dialog .overview-tile:insensitive {
+  background-color: transparent;
+  color: ${fg_dim};
+}
+.app-folder-dialog .page-indicator .page-indicator-icon {
+  background-color: ${fg};
+}
+.app-folder-dialog .icon-button {
+  background-color: ${tile_bg};
+  color: ${fg};
+}
+.app-folder-dialog .icon-button:hover {
+  background-color: ${hover_bg};
+  color: ${fg};
+}
+.app-folder-dialog .icon-button:active {
+  background-color: ${tile_active};
+  color: ${fg};
+}
+.app-folder-dialog .page-navigation-arrow {
+  background-color: ${tile_hover};
+  color: ${fg};
+}
+.app-folder-dialog .page-navigation-arrow > StIcon {
+  color: ${fg};
+}
+.app-folder-dialog .page-navigation-arrow:hover,
+.app-folder-dialog .page-navigation-arrow:focus,
+.app-folder-dialog .page-navigation-arrow:focus:hover {
+  background-color: ${tile_active};
+  color: ${fg};
+}
+.app-folder-dialog .page-navigation-arrow:focus {
+  box-shadow: inset 0 0 0 2px ${accent};
+}
+.app-folder-dialog .page-navigation-arrow:active,
+.app-folder-dialog .page-navigation-arrow:active:hover,
+.app-folder-dialog .page-navigation-arrow:active:focus {
+  background-color: ${accent_glow};
+  color: ${fg};
 }
 .search-section-content {
   background-color: ${card_bg};
