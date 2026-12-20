@@ -57,6 +57,24 @@ function verifyStylesheets(paths, solid) {
             check(background.get_theme_node().get_background_color().alpha === 255, 'Solid dock is translucent');
             container.destroy();
         }
+        for (const style_class of ['popup-menu-content', 'popup-menu-content quick-settings',
+            'popup-menu-content datemenu-popover', 'candidate-popup-content',
+            'modal-dialog', 'modal-dialog end-session-dialog', 'modal-dialog run-dialog']) {
+            const actor = new St.Widget({style_class});
+            stage.add_child(actor);
+            const node = actor.get_theme_node();
+            const [gradient] = node.get_background_gradient();
+            check(gradient === St.GradientType.NONE,
+                `${path}: ${style_class} gradient can produce a square shadow halo`);
+            const shadow = node.get_box_shadow();
+            check(shadow !== null && !shadow.inset && shadow.color.alpha > 0 &&
+                shadow.color.alpha <= 51 && shadow.blur <= 3 && shadow.spread === 0,
+            `${path}: ${style_class} needs a subtle outer shadow`);
+            for (const side of [St.Side.LEFT, St.Side.RIGHT, St.Side.TOP, St.Side.BOTTOM])
+                check(shadow.blur * 1.5 + Math.max(Math.abs(shadow.xoffset), Math.abs(shadow.yoffset)) <=
+                    node.get_margin(side), `${path}: ${style_class} shadow extends beyond its margin`);
+            actor.destroy();
+        }
         for (const direction of [Clutter.TextDirection.LTR, Clutter.TextDirection.RTL]) {
             for (const state of ['', 'hover', 'focus', 'active']) {
                 const parent = new St.Widget({

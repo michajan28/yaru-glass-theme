@@ -84,7 +84,6 @@
   border: none;
   border-radius: 16px;
   padding: 5px;
-  box-shadow: 0 3px 10px 0 ${glass_shadow};
 }
 .popup-menu-boxpointer,
 .candidate-popup-boxpointer {
@@ -670,7 +669,6 @@
   color: ${fg};
   border: none;
   border-radius: 22px;
-  box-shadow: 0 3px 10px 0 ${glass_shadow};
 }
 .modal-dialog .modal-dialog-content-box {
   margin-bottom: 24px;
@@ -754,9 +752,6 @@
 #panel.login-screen {
   background-gradient-direction: none;
 }
-.popup-menu-content,
-.candidate-popup-content,
-.quick-settings,
 .quick-toggle-menu,
 .app-folder-dialog,
 .switcher-list,
@@ -768,19 +763,17 @@
 }
 .popup-menu-content,
 .candidate-popup-content,
-.quick-settings {
-  box-shadow: inset 0 1px 0 0 ${material_highlight} !important;
+.quick-settings,
+.modal-dialog,
+.run-dialog,
+.end-session-dialog {
+  margin: 6px;
+  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.18) !important;
+  background-gradient-direction: none;
 }
 /* Shell renders a banner's outer shadow as a square halo when it also has a gradient. */
 .notification-banner {
   background-gradient-direction: none;
-}
-.modal-dialog,
-.run-dialog,
-.end-session-dialog {
-  background-gradient-direction: vertical;
-  background-gradient-start: ${dialog_bg_top};
-  background-gradient-end: ${dialog_bg};
 }
 #dashtodockContainer #dash .dash-background {
   background-gradient-direction: vertical;

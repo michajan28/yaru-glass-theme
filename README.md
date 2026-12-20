@@ -1,10 +1,14 @@
 # Yaru Glass
 
-Version **2.4.1** — Ubuntu 24.04 / GNOME Shell 46 and Ubuntu 26.04 / GNOME Shell 50.
+Version **2.4.2** — Ubuntu 24.04 / GNOME Shell 46 and Ubuntu 26.04 / GNOME Shell 50.
 
 See the [changelog](CHANGELOG.md) for release history starting at 1.0.0 and
 unreleased repository changes. Contributor and agent guidance is in
 [AGENTS.md](AGENTS.md); contribution rules are in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+**2.4.2:** Shell dialogs use a subtler shadow with room around it, and popup
+menus including Quick Settings have an outer shadow. See
+[2.4.2 release notes](docs/RELEASE-2.4.2.md).
 
 **2.4.1:** App-grid folders use the selected light/dark palette.
 Overview uses a separately rendered, softly blurred wallpaper rather than a
