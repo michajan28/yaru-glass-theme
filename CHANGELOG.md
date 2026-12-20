@@ -7,6 +7,15 @@ record them. Validation dates are not treated as publication dates.
 
 ## Unreleased
 
+## 2.4.2
+
+### Fixed
+
+- Replace the clipped, dark Shell dialog shadow with a subtler shadow, and
+  restore an outer shadow to popup menus including Quick Settings.
+
+See [release evidence and limits](docs/RELEASE-2.4.2.md).
+
 ## 2.4.1
 
 GNOME Overview wallpaper and light-mode folder fixes. See

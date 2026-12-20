@@ -296,6 +296,10 @@ banner, independent of Blur my Shell. The OSD uses the same combination without
 this defect, so do not generalize the rule without compositor evidence.
 The same native check enforces shadow bounds, the absent gradient, LTR/RTL and
 interactive states, while retaining the inset keyboard focus ring.
+Popup menu contents and modal dialogs likewise use a compact, lower-opacity
+outer shadow with 6px margins inside their offscreen-redirected containers.
+Their gradients are disabled to avoid the square shadow halo; the native check
+enforces these styles in light and dark Frost, Crystal and Solid variants.
 The sync service restores managed effects when leaving the theme, and reapplies on
 activation. Uninstall restores effects before the original installation backup.
 Build errors attempt CSS/effect rollback and report incomplete restoration.
