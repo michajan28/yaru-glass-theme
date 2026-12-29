@@ -269,8 +269,8 @@ the first write, without resnapshotting previously owned values.
 Capability checks use the running extension's reported directory, supporting legacy
 Gaussian effects (flat or nested) and newer Dual Kawase effects. Newer pipelines
 omit manual corner effects because the extension handles surface rounding itself.
-The exact policy in `src/yaru_glass/extension_compatibility.py` limits
-active BMS to v77. Detection of older layouts is retained in the helper
+The policy in `src/yaru_glass/extension_compatibility.py` accepts
+BMS v77 or newer. Detection of older layouts is retained in the helper
 but is not a promise of support outside the policy. Schema checks use the running
 extension's directory rather than a shadowing system installation. Dynamic blur
 requires `render/dynamic_surface.js` and `render/rounded_pipeline.js`.
@@ -436,7 +436,8 @@ The installer:
 3. Installs Inter to `~/.local/share/fonts/Inter`.
 4. Installs/enables the requested GNOME extensions unless `--no-extensions` is used.
    Compatible existing copies are retained. Incompatible user copies are replaced
-   with the exact release approved for the running GNOME version; their GSettings
+   with the newest release for the running GNOME version that passes the checks,
+   falling back to the tested one; their GSettings
    preferences are retained. The installer asks for logout/login and a rerun when
    the active Shell session still has an older extension loaded. Ubuntu Dock and
    AppIndicators are enabled if available.
@@ -465,6 +466,11 @@ Mutter monitor changes. A serialized worker renders a blurred image in the XDG
 cache and updates both Shell styles under the build lock. The last successful
 image remains when rendering fails; errors are logged and reported through a
 desktop notification. Dynamic slideshow XML and non-local files are not decoded.
+An unchanged cached image, matching CSS in both variants and disabled Overview
+blur do not trigger a Shell-theme reload at login or extension activation.
+A regenerated missing image still reloads, even when its URI is unchanged.
+The startup Overview needs two settings: dock `disable-overview-on-startup=true`
+and Just Perfection `startup-status=0`; the latter's default overrides the dock.
 The worker temporarily disables only Blur my Shell's `overview/blur`, records
 the previous value separately, and restores it conditionally on deactivation or
 uninstall. The installer does not overwrite that key from its profile.

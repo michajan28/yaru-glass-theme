@@ -112,7 +112,7 @@ the Ubuntu logo are kept.</p>
 </tr>
 <tr>
 <td>Just Perfection</td>
-<td>Moves the clock to the right</td>
+<td>Moves the clock to the right and starts on the desktop instead of the Overview after login</td>
 </tr>
 <tr>
 <td>Logo Menu</td>
@@ -129,9 +129,8 @@ the Ubuntu logo are kept.</p>
 </tbody>
 </table>
 <h3 id="extension-policy">Extension policy</h3>
-<p>These releases are selected for the named Ubuntu stacks. Blur my Shell v80
-declares GNOME 46/50 support and contains the required integration schemas;
-live Yaru Glass validation of v80 remains pending.</p>
+<p>These are the oldest supported (tested) versions for the named Ubuntu stacks.
+Newer releases and packages are accepted.</p>
 <table>
 <thead>
 <tr>
@@ -179,12 +178,12 @@ live Yaru Glass validation of v80 remains pending.</p>
 </tbody>
 </table>
 <p>Ubuntu AppIndicators has no numeric version in its metadata, so the policy checks
-its Ubuntu package instead. Installation checks pinned archive metadata and
-required profile schemas; enabling checks the installed release. Managed blur
-also checks the active release and rounded dynamic renderer. Existing mismatches
-may be replaced with a pinned release during normal installation. Automatic
-extension/system updates can move outside this policy; a newer release may
-still support GNOME even if Yaru Glass does not yet accept it.
+its Ubuntu package instead. The installer downloads the newest release published
+for your GNOME version and checks its metadata and required settings schemas; if
+it cannot be looked up or fails the checks, the tested release is used. Already
+installed compatible copies are kept. Managed blur also checks the active release
+and rounded dynamic renderer. These checks cannot detect behaviour changes in a
+new release.
 <code>--no-extensions</code> avoids installing/enabling extensions; <code>--theme-only</code> also
 avoids importing their settings. Both skip the independent Lock Screen companion.
 See the installed helper diagnostics for the required release.
@@ -535,7 +534,9 @@ Overview blur is temporarily disabled to avoid recursive rendering; other
 effects remain separate. Its previous Overview setting is restored when leaving
 Yaru Glass or uninstalling, unless changed externally. If an image cannot be
 rendered (including dynamic slideshow XML), the previous Overview background
-is kept and an error is reported. The Overview renderer requires <code>python3-pil</code>.</p>
+is kept and an error is reported. The Overview renderer requires <code>python3-pil</code>.
+Login and extension activation reuse an unchanged cached Overview background
+without forcing a Shell-theme reload.</p>
 <p><strong>Restore previous</strong> restores the value saved just before this app first edited
 that slot, unless you have since chosen a different wallpaper outside this app.
 Uninstall follows the same rule, leaving later external choices intact.
@@ -740,8 +741,9 @@ There is no manual downgrade/history command in this milestone.</p>
 <ul>
 <li><strong>After Ubuntu updates the Yaru theme:</strong> run <code>~/.local/share/yaru-glass/scripts/build.py</code>
   to rebuild on top of the new Yaru.</li>
-<li>Extensions can be updated through <strong>Extension Manager</strong>, but the
-  exact-version policy rejects unvalidated releases; check compatibility first.</li>
+<li>Extensions can be updated through <strong>Extension Manager</strong>. Newer releases are
+  accepted when they pass the version and settings checks, which cannot detect
+  behaviour changes.</li>
 </ul>
 <hr />
 <h2 id="7-uninstalling">7. Uninstalling</h2>

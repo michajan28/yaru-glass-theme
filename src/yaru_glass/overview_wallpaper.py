@@ -243,7 +243,8 @@ def refresh_locked():
         return
     digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:24]
     image = CACHE / f"wallpaper-{digest}.png"
-    if not image.exists():
+    image_cached = image.exists()
+    if not image_cached:
         rendered = render(data)
         fd, filename = tempfile.mkstemp(prefix=".wallpaper-", suffix=".png", dir=CACHE)
         os.close(fd)
@@ -277,7 +278,7 @@ def refresh_locked():
         if (before_manifest == desired_manifest.encode()
                 and managed_glass.read_key(OVERVIEW_KEY) == "false"
                 and all(rule in content for content in previous.values())):
-            if not build.reload_shell_theme():
+            if not image_cached and not build.reload_shell_theme():
                 raise RuntimeError("Yaru Glass Shell theme is not active; Overview was not reloaded.")
             return
         newly_owned = False

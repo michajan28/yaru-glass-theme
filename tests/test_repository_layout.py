@@ -102,16 +102,15 @@ for path, class_name in (
                                      version == "46")
                     self.assertIn("load /org/gnome/shell/extensions/just-perfection/", result.stdout)
 
-    def test_extension_installer_uses_exact_release_tags(self):
+    def test_extension_installer_uses_tested_release_tags_per_shell(self):
         helper = runpy.run_path(str(ROOT / "bin/install-extensions.py"), run_name="extension_test")
-        self.assertIn("version_tag=61748", helper["release_url"](
-            "user-theme@gnome-shell-extensions.gcampax.github.com", "46",
-        ))
-        self.assertIn("version_tag=75092", helper["release_url"](
-            "user-theme@gnome-shell-extensions.gcampax.github.com", "50",
-        ))
+        uuid = "user-theme@gnome-shell-extensions.gcampax.github.com"
+        for shell, tag in (("46", "61748"), ("50", "75092")):
+            self.assertIn(f"version_tag={tag}", helper["release_url"](
+                uuid, helper["release_for"](uuid, shell),
+            ))
         with self.assertRaisesRegex(ValueError, "no exact Yaru Glass release"):
-            helper["release_url"]("user-theme@gnome-shell-extensions.gcampax.github.com", "47")
+            helper["release_for"](uuid, "47")
 
     def test_search_light_is_not_installed_exported_or_synchronized(self):
         installer = (ROOT / "scripts/install.sh").read_text()
