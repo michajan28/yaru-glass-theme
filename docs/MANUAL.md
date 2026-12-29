@@ -49,16 +49,15 @@ the Ubuntu logo are kept.
 |---|---|
 | User Themes | Applies the theme to the menu bar, menus, dock and dialogs |
 | Blur my Shell | Rounded dynamic panel, popup and dock backgrounds; independent blur switch; unrelated effects preserved |
-| Just Perfection | Moves the clock to the right |
+| Just Perfection | Moves the clock to the right and starts on the desktop instead of the Overview after login |
 | Logo Menu | Ubuntu 24.04 only: menu behind the Ubuntu logo (top-left); GNOME 50 uses standard Activities |
 | Automatic Theme Switcher | Light theme by day, dark theme by night |
 | Ubuntu Dock, Ubuntu AppIndicators | Ubuntu built-ins; enabled if present |
 
 ### Extension policy
 
-These releases are selected for the named Ubuntu stacks. Blur my Shell v80
-declares GNOME 46/50 support and contains the required integration schemas;
-live Yaru Glass validation of v80 remains pending.
+These are the oldest supported (tested) versions for the named Ubuntu stacks.
+Newer releases and packages are accepted.
 
 | Extension | GNOME 46 | GNOME 50 |
 |---|---|---|
@@ -71,12 +70,12 @@ live Yaru Glass validation of v80 remains pending.
 | Ubuntu AppIndicators | Package `58-1ubuntu24.04.1` | Ubuntu extension bundle `50.26.04.8ubuntu` |
 
 Ubuntu AppIndicators has no numeric version in its metadata, so the policy checks
-its Ubuntu package instead. Installation checks pinned archive metadata and
-required profile schemas; enabling checks the installed release. Managed blur
-also checks the active release and rounded dynamic renderer. Existing mismatches
-may be replaced with a pinned release during normal installation. Automatic
-extension/system updates can move outside this policy; a newer release may
-still support GNOME even if Yaru Glass does not yet accept it.
+its Ubuntu package instead. The installer downloads the newest release published
+for your GNOME version and checks its metadata and required settings schemas; if
+it cannot be looked up or fails the checks, the tested release is used. Already
+installed compatible copies are kept. Managed blur also checks the active release
+and rounded dynamic renderer. These checks cannot detect behaviour changes in a
+new release.
 `--no-extensions` avoids installing/enabling extensions; `--theme-only` also
 avoids importing their settings. Both skip the independent Lock Screen companion.
 See the installed helper diagnostics for the required release.
@@ -431,6 +430,8 @@ effects remain separate. Its previous Overview setting is restored when leaving
 Yaru Glass or uninstalling, unless changed externally. If an image cannot be
 rendered (including dynamic slideshow XML), the previous Overview background
 is kept and an error is reported. The Overview renderer requires `python3-pil`.
+Login and extension activation reuse an unchanged cached Overview background
+without forcing a Shell-theme reload.
 
 **Restore previous** restores the value saved just before this app first edited
 that slot, unless you have since chosen a different wallpaper outside this app.
@@ -648,8 +649,9 @@ There is no manual downgrade/history command in this milestone.
 
 - **After Ubuntu updates the Yaru theme:** run `~/.local/share/yaru-glass/scripts/build.py`
   to rebuild on top of the new Yaru.
-- Extensions can be updated through **Extension Manager**, but the
-  exact-version policy rejects unvalidated releases; check compatibility first.
+- Extensions can be updated through **Extension Manager**. Newer releases are
+  accepted when they pass the version and settings checks, which cannot detect
+  behaviour changes.
 
 ---
 

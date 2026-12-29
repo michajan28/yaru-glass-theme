@@ -1,4 +1,4 @@
-"""Exact GNOME Shell extension releases accepted by Yaru Glass integrations."""
+"""GNOME Shell extension versions accepted by Yaru Glass integrations."""
 from __future__ import annotations
 
 import json
@@ -12,6 +12,8 @@ import xml.etree.ElementTree as ET
 USER_EXTENSIONS = Path.home() / ".local/share/gnome-shell/extensions"
 SYSTEM_EXTENSIONS = Path("/usr/share/gnome-shell/extensions")
 
+# Tested releases: newer versions are accepted if they pass the same metadata and
+# schema checks, and these are the download fallback when the newest one does not.
 # version_tag is the immutable release identifier used by extensions.gnome.org.
 RELEASES = {
     "46": {
@@ -41,12 +43,12 @@ RELEASES = {
     },
 }
 
-# Existing v77 installations remain supported; new installations use v80.
-ADDITIONAL_VERSIONS = {"blur-my-shell@aunetx": {77}}
+# Existing installations older than the tested download but still supported.
+MINIMUM_VERSIONS = {"blur-my-shell@aunetx": 77}
 
 # Ubuntu publishes the Shell 50 dock and AppIndicators in one package; Noble
 # still publishes separate packages. These are package archive versions, not
-# upstream extension versions.
+# upstream extension versions. All versions here are minimums.
 UBUNTU_RELEASES = {
     "46": {
         "packages": {
@@ -102,7 +104,7 @@ REQUIRED_SCHEMA_KEYS = {
     },
     "just-perfection-desktop@just-perfection": {
         "org.gnome.shell.extensions.just-perfection": {
-            "clock-menu-position", "clock-menu-position-offset",
+            "clock-menu-position", "clock-menu-position-offset", "startup-status",
         },
     },
     "auto-theme-switcher@amritashan.github.io": {
@@ -115,7 +117,7 @@ REQUIRED_SCHEMA_KEYS = {
 
 
 class ExtensionCompatibilityError(ValueError):
-    """Raised when an installed or running extension violates the exact policy."""
+    """Raised when an installed or running extension violates the policy."""
 
 
 def running_shell_version() -> str:
@@ -157,21 +159,32 @@ def release_for(uuid: str, shell_version: str) -> Mapping[str, object]:
     return release
 
 
+def minimum_version(uuid: str, shell_version: str) -> int:
+    release = release_for(uuid, shell_version)
+    return MINIMUM_VERSIONS.get(uuid, release["version"])
+
+
+def at_least(version: object, minimum: int) -> bool:
+    return (
+        not isinstance(version, bool) and isinstance(version, (int, float))
+        and version >= minimum
+    )
+
+
 def validate_extension_metadata(
     uuid: str, metadata: Mapping[str, object], shell_version: str,
 ) -> None:
-    """Validate metadata against the supported releases for this Shell."""
-    release = release_for(uuid, shell_version)
+    """Validate metadata against the oldest supported release for this Shell."""
+    minimum = minimum_version(uuid, shell_version)
     if metadata.get("uuid") != uuid:
         raise ExtensionCompatibilityError(
             f"{uuid}: extension metadata UUID is {metadata.get('uuid')!r}"
         )
     version = metadata.get("version")
-    supported_versions = {release["version"], *ADDITIONAL_VERSIONS.get(uuid, ())}
-    if isinstance(version, bool) or not isinstance(version, (int, float)) or version not in supported_versions:
+    if not at_least(version, minimum):
         raise ExtensionCompatibilityError(
-            f"{uuid}: found version {version!r}; Yaru Glass supports versions "
-            f"{', '.join(map(str, sorted(supported_versions)))} on GNOME Shell {shell_version}."
+            f"{uuid}: found version {version!r}; Yaru Glass requires version "
+            f"{minimum} or newer on GNOME Shell {shell_version}."
         )
     shell_versions = metadata.get("shell-version")
     if not isinstance(shell_versions, list) or str(shell_version) not in shell_versions:
@@ -295,17 +308,19 @@ def validate_running_extension(
                 raise ExtensionCompatibilityError(
                     f"{uuid}: running metadata does not declare GNOME Shell {shell_version}"
                 )
-            if metadata.get("version") != expected_version:
+            if expected_version is not None and not at_least(
+                metadata.get("version"), expected_version,
+            ):
                 raise ExtensionCompatibilityError(
                     f"{uuid}: running metadata version {metadata.get('version')!r}; "
-                    f"Ubuntu policy requires {expected_version!r}"
+                    f"Ubuntu policy requires {expected_version} or newer"
                 )
         version = info.get("version")
-        if version != expected_version:
+        if expected_version is not None and not at_least(version, expected_version):
             raise ExtensionCompatibilityError(
                 f"{uuid}: running version {version!r}; Ubuntu policy requires "
-                f"{expected_version!r} from package "
-                f"{ubuntu_policy['packages'][uuid][0]}="
+                f"{expected_version} or newer from package "
+                f"{ubuntu_policy['packages'][uuid][0]}>="
                 f"{ubuntu_policy['packages'][uuid][1]}"
             )
         return
@@ -313,17 +328,16 @@ def validate_running_extension(
         validate_extension_metadata(uuid, metadata, shell_version)
         return
     version = info.get("version")
-    release = release_for(uuid, shell_version)
-    supported_versions = {release["version"], *ADDITIONAL_VERSIONS.get(uuid, ())}
-    if isinstance(version, bool) or not isinstance(version, (int, float)) or version not in supported_versions:
+    minimum = minimum_version(uuid, shell_version)
+    if not at_least(version, minimum):
         raise ExtensionCompatibilityError(
-            f"{uuid}: running version {version!r}; Yaru Glass supports versions "
-            f"{', '.join(map(str, sorted(supported_versions)))} on GNOME Shell {shell_version}"
+            f"{uuid}: running version {version!r}; Yaru Glass requires version "
+            f"{minimum} or newer on GNOME Shell {shell_version}"
         )
 
 
 def validate_ubuntu_extension(uuid: str, shell_version: str) -> Path | None:
-    """Validate an Ubuntu-owned Dock/AppIndicator copy and its exact package."""
+    """Validate an Ubuntu-owned Dock/AppIndicator copy and its package version."""
     policy = UBUNTU_RELEASES.get(str(shell_version))
     if policy is None or uuid not in policy["packages"]:
         raise ExtensionCompatibilityError(
@@ -352,27 +366,33 @@ def validate_ubuntu_extension(uuid: str, shell_version: str) -> Path | None:
             f"{uuid}: Ubuntu package metadata does not support GNOME Shell {shell_version}"
         )
     expected_extension_version = policy["extension_versions"][uuid]
-    if expected_extension_version is not None and metadata.get("version") != expected_extension_version:
+    if expected_extension_version is not None and not at_least(
+        metadata.get("version"), expected_extension_version,
+    ):
         raise ExtensionCompatibilityError(
             f"{uuid}: Ubuntu metadata version {metadata.get('version')!r}; expected "
-            f"{expected_extension_version} for GNOME Shell {shell_version}"
+            f"{expected_extension_version} or newer for GNOME Shell {shell_version}"
         )
-    package, expected_version = policy["packages"][uuid]
+    package, minimum_package = policy["packages"][uuid]
     result = subprocess.run(
         ["dpkg-query", "-W", "-f=${Version}", package],
         capture_output=True, text=True, check=False,
     )
-    if result.returncode != 0 or result.stdout.strip() != expected_version:
-        installed = result.stdout.strip() or "not owned by the expected Ubuntu package"
+    installed = result.stdout.strip()
+    if result.returncode != 0 or not installed or subprocess.run(
+        ["dpkg", "--compare-versions", installed, "ge", minimum_package], check=False,
+    ).returncode != 0:
         raise ExtensionCompatibilityError(
-            f"{uuid}: Ubuntu package {package} is {installed}; this integration requires "
-            f"exact package version {expected_version}. Yaru Glass will not replace or downgrade it."
+            f"{uuid}: Ubuntu package {package} is "
+            f"{installed or 'not owned by the expected Ubuntu package'}; this integration "
+            f"requires package version {minimum_package} or newer. "
+            "Yaru Glass will not replace it."
         )
     return extension_path
 
 
 def validate_ubuntu_extensions(shell_version: str) -> dict[str, Path]:
-    """Return present, exact Ubuntu extension paths; absent integrations are optional."""
+    """Return present, supported Ubuntu extension paths; absent integrations are optional."""
     paths = {}
     for uuid in UBUNTU_RELEASES.get(str(shell_version), {}).get("packages", {}):
         path = validate_ubuntu_extension(uuid, shell_version)

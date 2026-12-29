@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install exact GNOME Shell extension releases approved for the running version.
+"""Install the newest compatible GNOME Shell extension releases for this Shell.
 
 usage: install-extensions.py STATE_FILE UUID [UUID ...]
        install-extensions.py --validate-only UUID [UUID ...]
@@ -41,21 +41,48 @@ REQUIRED_EXTENSIONS = {
 }
 
 
-def release_url(uuid: str, shell_version: str) -> str:
-    release = release_for(uuid, shell_version)
+def release_url(uuid: str, release: dict) -> str:
     return (
         f"{EGO}/download-extension/{uuid}.shell-extension.zip"
         f"?version_tag={release['version_tag']}"
     )
 
 
-def fetch_release(uuid: str, shell_version: str) -> bytes:
-    request = urllib.request.Request(
-        release_url(uuid, shell_version),
-        headers={"User-Agent": "yaru-glass-installer"},
-    )
+def download(url: str) -> bytes:
+    request = urllib.request.Request(url, headers={"User-Agent": "yaru-glass-installer"})
     with urllib.request.urlopen(request, timeout=60) as response:
-        contents = response.read()
+        return response.read()
+
+
+def latest_release(uuid: str, shell_version: str) -> dict | None:
+    """Ask extensions.gnome.org for the newest release published for this Shell."""
+    try:
+        info = json.loads(download(
+            f"{EGO}/extension-info/?uuid={uuid}&shell_version={shell_version}"
+        ))
+        entry = info["shell_version_map"][shell_version]
+        return {"version": int(entry["version"]), "version_tag": str(int(entry["pk"]))}
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print(f"  ! {uuid}: cannot look up the newest release ({error})")
+        return None
+
+
+def fetch_release(uuid: str, shell_version: str) -> bytes:
+    tested = dict(release_for(uuid, shell_version))
+    latest = latest_release(uuid, shell_version)
+    if latest is not None and latest["version"] > tested["version"]:
+        try:
+            return fetch_archive(uuid, shell_version, latest)
+        except (OSError, ExtensionCompatibilityError) as error:
+            print(
+                f"  ! {uuid}: newest release v{latest['version']} is not usable "
+                f"({error}); using tested v{tested['version']}"
+            )
+    return fetch_archive(uuid, shell_version, tested)
+
+
+def fetch_archive(uuid: str, shell_version: str, release: dict) -> bytes:
+    contents = download(release_url(uuid, release))
     try:
         with zipfile.ZipFile(io.BytesIO(contents)) as package:
             metadata = json.loads(package.read("metadata.json"))
@@ -64,14 +91,14 @@ def fetch_release(uuid: str, shell_version: str) -> bytes:
                     f"{uuid}: downloaded metadata is not an object"
                 )
             validate_extension_metadata(uuid, metadata, shell_version)
-            if metadata.get("version") != release_for(uuid, shell_version)["version"]:
+            if metadata.get("version") != release["version"]:
                 raise ExtensionCompatibilityError(
                     f"{uuid}: downloaded archive does not match the selected release"
                 )
             schema_id = metadata.get("settings-schema")
             if not isinstance(schema_id, str) or not schema_id:
                 raise ExtensionCompatibilityError(
-                    f"{uuid}: exact release does not declare its settings schema"
+                    f"{uuid}: release does not declare its settings schema"
                 )
             schemas = {
                 name: package.read(name)
@@ -158,11 +185,11 @@ def prepare_extensions(
         except (OSError, urllib.error.URLError) as error:
             if uuid in REQUIRED_EXTENSIONS:
                 raise ExtensionCompatibilityError(
-                    f"{uuid}: its exact GNOME Shell {shell_version} release is unavailable "
+                    f"{uuid}: no GNOME Shell {shell_version} release is available "
                     f"({error}); retry when online or use --no-extensions"
                 ) from error
             print(
-                f"  ! {uuid}: exact GNOME Shell {shell_version} release unavailable "
+                f"  ! {uuid}: GNOME Shell {shell_version} release unavailable "
                 f"({error}); optional integration remains skipped"
             )
             prepared[uuid] = None
@@ -196,13 +223,12 @@ def install_prepared(uuid: str, contents: bytes, shell_version: str, state: Path
             return False
     replacing_user_copy = user_path.is_dir()
     if replacing_user_copy:
-        print(f"  ! {uuid}: replacing the incompatible user copy with the approved release")
+        print(f"  ! {uuid}: replacing the incompatible user copy with a compatible release")
 
     cache_home = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
     cache_dir = cache_home / "yaru-glass/extensions"
     cache_dir.mkdir(parents=True, exist_ok=True)
-    release = release_for(uuid, shell_version)
-    archive = cache_dir / f"{uuid.replace('@', '_')}-{release['version_tag']}.zip"
+    archive = cache_dir / f"{uuid.replace('@', '_')}-shell{shell_version}.zip"
     archive.write_bytes(contents)
     try:
         command = ["gnome-extensions", "install"]
@@ -265,7 +291,7 @@ def main() -> int:
     if requires_relogin:
         print(
             "An incompatible extension was replaced. Log out and back in, then rerun "
-            "the installer to activate the approved release.",
+            "the installer to activate the new release.",
             file=sys.stderr,
         )
         return 2

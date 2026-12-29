@@ -158,16 +158,20 @@ if [[ $DO_APT -eq 1 ]] && command -v apt-get >/dev/null; then
   if [[ $DO_EXT -eq 1 ]]; then
     for spec in "${APT_EXTENSION_PACKAGES[@]}"; do
       package="${spec%%=*}"
-      expected="${spec#*=}"
+      minimum="${spec#*=}"
       installed="$(dpkg-query -W -f='${Version}' "$package" 2>/dev/null || true)"
       if [[ -n "$installed" ]]; then
-        [[ "$installed" == "$expected" ]] ||
-          die "$package is already installed at $installed; the exact supported package is $expected. It will not be upgraded or downgraded automatically."
+        dpkg --compare-versions "$installed" ge "$minimum" ||
+          die "$package is installed at $installed; version $minimum or newer is required. It will not be upgraded automatically."
         continue
       fi
-      apt-cache show "$spec" >/dev/null 2>&1 &&
-        missing+=("$spec") ||
-        warn "exact package $spec unavailable; that optional Ubuntu extension will remain skipped"
+      candidate="$(LC_ALL=C apt-cache policy "$package" 2>/dev/null | awk '/Candidate:/{print $2}')"
+      if [[ -n "$candidate" && "$candidate" != "(none)" ]] &&
+         dpkg --compare-versions "$candidate" ge "$minimum"; then
+        missing+=("$package")
+      else
+        warn "$package $minimum or newer unavailable; that optional Ubuntu extension will remain skipped"
+      fi
     done
   fi
   if [[ ${#missing[@]} -gt 0 ]]; then

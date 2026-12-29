@@ -107,6 +107,66 @@ class OverviewWallpaperTests(unittest.TestCase):
                 disable.assert_not_called()
                 self.assertFalse((root / "current.json").exists())
 
+    def test_cached_wallpaper_reloads_only_when_appearance_changes(self):
+        for change in ("unchanged", "wallpaper", "css", "missing-image"):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                themes = root / "themes"
+                for variant in build.VARIANTS:
+                    path = themes / variant["name"] / "gnome-shell/gnome-shell.css"
+                    path.parent.mkdir(parents=True)
+                    path.write_text("previous css")
+                manifest = root / "current.json"
+                data = {"theme": "Yaru-Glass", "path": "wallpaper", "mtime": 1}
+
+                def build_css(_variant, out, *_args, **_kwargs):
+                    (out / "gnome-shell/gnome-shell.css").write_text(overview.css_rule())
+
+                with patch.object(overview, "CACHE", root), \
+                        patch.object(overview, "CONFIG_DIR", root), \
+                        patch.object(overview, "MANIFEST", manifest), \
+                        patch.object(overview, "BACKUP", root / "backup.json"), \
+                        patch.object(overview, "snapshot", side_effect=lambda: dict(data)), \
+                        patch.object(overview, "render", return_value=Mock()) as render, \
+                        patch.object(overview.operation_lock, "locked", return_value=nullcontext()), \
+                        patch.object(glass, "read_key", return_value="false"), \
+                        patch.object(build, "THEMES_DIR", themes), \
+                        patch.object(build, "load_settings", return_value={
+                            "transparency": 25, "glass_mode": "frost", "solid": False,
+                            "readability_boost": False}), \
+                        patch.object(build, "build_shell", side_effect=build_css) as rebuild, \
+                        patch.object(build, "reload_shell_theme", return_value=True) as reload:
+                    overview.refresh()
+                    reload.assert_called_once_with()
+                    before_css = path.read_bytes()
+                    before_manifest = manifest.read_bytes()
+                    render.reset_mock()
+                    rebuild.reset_mock()
+                    reload.reset_mock()
+                    if change == "wallpaper":
+                        data["mtime"] = 2
+                    elif change == "css":
+                        path.write_text("stale css")
+                    elif change == "missing-image":
+                        (root / json.loads(manifest.read_text())["image"]).unlink()
+
+                    overview.refresh()
+
+                    if change == "unchanged":
+                        reload.assert_not_called()
+                        self.assertEqual(path.read_bytes(), before_css)
+                        self.assertEqual(manifest.read_bytes(), before_manifest)
+                    else:
+                        reload.assert_called_once_with()
+                    if change in ("unchanged", "css"):
+                        render.assert_not_called()
+                    else:
+                        render.assert_called_once()
+                    if change in ("unchanged", "missing-image"):
+                        rebuild.assert_not_called()
+                    else:
+                        self.assertEqual(rebuild.call_count, len(build.VARIANTS))
+
     def test_failed_css_update_restores_previous_appearance_and_blur(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

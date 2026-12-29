@@ -31,6 +31,18 @@ def schema_xml(schema_id, keys):
     return f'<schemalist><schema id="{schema_id}">{key_nodes}</schema></schemalist>'
 
 
+def package_query(version):
+    """Fake the installed package version while keeping real dpkg comparisons."""
+    run = subprocess.run
+
+    def fake(command, **kwargs):
+        if command[0] == "dpkg-query":
+            return subprocess.CompletedProcess(command, 0, version, "")
+        return run(command, **kwargs)
+
+    return fake
+
+
 class ExtensionCompatibilityTests(unittest.TestCase):
     def test_exact_release_candidates_are_pinned_per_shell(self):
         self.assertEqual(
@@ -83,7 +95,7 @@ class ExtensionCompatibilityTests(unittest.TestCase):
         ):
             compatibility.policy_extension_uuids("49")
 
-    def test_metadata_requires_exact_uuid_version_and_shell(self):
+    def test_metadata_requires_uuid_minimum_version_and_shell(self):
         metadata = {
             "uuid": "blur-my-shell@aunetx",
             "version": 77,
@@ -93,11 +105,11 @@ class ExtensionCompatibilityTests(unittest.TestCase):
             "blur-my-shell@aunetx", metadata, "46",
         )
         compatibility.validate_extension_metadata(
-            "blur-my-shell@aunetx", {**metadata, "version": 80}, "46",
+            "blur-my-shell@aunetx", {**metadata, "version": 81}, "46",
         )
         for field, value, message in (
             ("uuid", "other@example", "UUID"),
-            ("version", 76, "supports versions 77, 80"),
+            ("version", 76, "requires version 77 or newer"),
             ("shell-version", ["50"], "does not declare GNOME Shell 46"),
         ):
             with self.subTest(field=field), self.assertRaisesRegex(
@@ -115,10 +127,10 @@ class ExtensionCompatibilityTests(unittest.TestCase):
         )
         compatibility.validate_running_extension(
             "blur-my-shell@aunetx",
-            {"uuid": "blur-my-shell@aunetx", "version": 80.0, "state": 1},
+            {"uuid": "blur-my-shell@aunetx", "version": 81.0, "state": 1},
             "46",
         )
-        with self.assertRaisesRegex(compatibility.ExtensionCompatibilityError, "versions 77, 80"):
+        with self.assertRaisesRegex(compatibility.ExtensionCompatibilityError, "77 or newer"):
             compatibility.validate_running_extension(
                 "blur-my-shell@aunetx", {"version": 76}, "50",
             )
@@ -131,7 +143,7 @@ class ExtensionCompatibilityTests(unittest.TestCase):
                 "logomenu@aryan_k", {"version": 45}, "50",
             )
 
-    def test_ubuntu_extension_requires_exact_distro_package(self):
+    def test_ubuntu_extension_accepts_newer_but_not_older_distro_package(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             extension = root / "system" / "ubuntu-dock@ubuntu.com"
@@ -141,26 +153,23 @@ class ExtensionCompatibilityTests(unittest.TestCase):
                 "version": 105,
                 "shell-version": ["45", "46", "47", "48", "49", "50"],
             }))
-            result = subprocess.CompletedProcess(
-                ["dpkg-query"], 0, "50.26.04.8ubuntu", "",
-            )
             with patch.object(compatibility, "USER_EXTENSIONS", root / "user"), \
-                 patch.object(compatibility, "SYSTEM_EXTENSIONS", root / "system"), \
-                 patch.object(compatibility.subprocess, "run", return_value=result):
-                self.assertEqual(
-                    compatibility.validate_ubuntu_extension("ubuntu-dock@ubuntu.com", "50"),
-                    extension,
-                )
-            result.stdout = "50.26.04.7ubuntu"
-            with patch.object(compatibility, "USER_EXTENSIONS", root / "user"), \
-                 patch.object(compatibility, "SYSTEM_EXTENSIONS", root / "system"), \
-                 patch.object(compatibility.subprocess, "run", return_value=result):
-                with self.assertRaisesRegex(
-                    compatibility.ExtensionCompatibilityError, "exact package version",
-                ):
-                    compatibility.validate_ubuntu_extension("ubuntu-dock@ubuntu.com", "50")
+                 patch.object(compatibility, "SYSTEM_EXTENSIONS", root / "system"):
+                for version in ("50.26.04.8ubuntu", "50.26.04.10ubuntu"):
+                    with patch.object(compatibility.subprocess, "run",
+                                      side_effect=package_query(version)):
+                        self.assertEqual(
+                            compatibility.validate_ubuntu_extension("ubuntu-dock@ubuntu.com", "50"),
+                            extension,
+                        )
+                with patch.object(compatibility.subprocess, "run",
+                                  side_effect=package_query("50.26.04.7ubuntu")):
+                    with self.assertRaisesRegex(
+                        compatibility.ExtensionCompatibilityError, "8ubuntu or newer",
+                    ):
+                        compatibility.validate_ubuntu_extension("ubuntu-dock@ubuntu.com", "50")
 
-    def test_running_ubuntu_extensions_use_exact_package_and_metadata(self):
+    def test_running_ubuntu_extensions_check_minimum_package_and_metadata(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             system_extensions = root / "system"
@@ -178,12 +187,10 @@ class ExtensionCompatibilityTests(unittest.TestCase):
                     metadata["version"] = version
                 (extension / "metadata.json").write_text(json.dumps(metadata))
 
-            package = subprocess.CompletedProcess(
-                ["dpkg-query"], 0, "50.26.04.8ubuntu", "",
-            )
             with patch.object(compatibility, "USER_EXTENSIONS", root / "user"), \
                  patch.object(compatibility, "SYSTEM_EXTENSIONS", system_extensions), \
-                 patch.object(compatibility.subprocess, "run", return_value=package):
+                 patch.object(compatibility.subprocess, "run",
+                              side_effect=package_query("50.26.04.8ubuntu")):
                 compatibility.validate_running_extension(
                     "ubuntu-dock@ubuntu.com",
                     {"uuid": "ubuntu-dock@ubuntu.com", "version": 105, "state": 1},
@@ -195,19 +202,11 @@ class ExtensionCompatibilityTests(unittest.TestCase):
                     "50",
                 )
                 with self.assertRaisesRegex(
-                    compatibility.ExtensionCompatibilityError, "Ubuntu policy requires 105",
+                    compatibility.ExtensionCompatibilityError, "requires 105 or newer",
                 ):
                     compatibility.validate_running_extension(
                         "ubuntu-dock@ubuntu.com",
                         {"version": 104, "state": 1},
-                        "50",
-                    )
-                with self.assertRaisesRegex(
-                    compatibility.ExtensionCompatibilityError, "Ubuntu policy requires None",
-                ):
-                    compatibility.validate_running_extension(
-                        "ubuntu-appindicators@ubuntu.com",
-                        {"version": 1, "state": 1},
                         "50",
                     )
                 with self.assertRaisesRegex(
@@ -219,10 +218,52 @@ class ExtensionCompatibilityTests(unittest.TestCase):
                         "50",
                     )
 
-    def test_exact_archive_url_and_metadata_are_checked(self):
+    def test_newest_release_is_used_with_fallback_to_tested(self):
         installer = runpy.run_path(str(ROOT / "bin/install-extensions.py"), run_name="installer_test")
+        uuid = "blur-my-shell@aunetx"
+
+        def archive(version, complete=True):
+            contents = io.BytesIO()
+            with zipfile.ZipFile(contents, "w") as package:
+                package.writestr("metadata.json", json.dumps({
+                    "uuid": uuid,
+                    "version": version,
+                    "shell-version": ["46", "50"],
+                    "settings-schema": "org.gnome.shell.extensions.blur-my-shell",
+                }))
+                for schema_id, keys in compatibility.REQUIRED_SCHEMA_KEYS[uuid].items():
+                    package.writestr(
+                        f"schemas/{schema_id}.gschema.xml",
+                        schema_xml(schema_id, keys if complete else set()),
+                    )
+            return contents.getvalue()
+
+        lookup = json.dumps({"shell_version_map": {"46": {"pk": 999, "version": 81}}}).encode()
+        for newest, expected in (
+            (archive(81), 81),
+            (archive(81, complete=False), 80),
+            (None, 80),
+        ):
+            def open_url(request, timeout, newest=newest):
+                url = request.full_url
+                if "extension-info" in url:
+                    if newest is None:
+                        raise urllib.error.URLError("offline")
+                    return io.BytesIO(lookup)
+                return io.BytesIO(newest if url.endswith("=999") else archive(80))
+
+            with self.subTest(expected=expected), \
+                 patch.object(installer["urllib"].request, "urlopen", side_effect=open_url), \
+                 patch("builtins.print"):
+                contents = installer["fetch_release"](uuid, "46")
+            with zipfile.ZipFile(io.BytesIO(contents)) as package:
+                self.assertEqual(json.loads(package.read("metadata.json"))["version"], expected)
+
+    def test_archive_url_and_metadata_are_checked(self):
+        installer = runpy.run_path(str(ROOT / "bin/install-extensions.py"), run_name="installer_test")
+        tested = compatibility.RELEASES["46"]["blur-my-shell@aunetx"]
         self.assertEqual(
-            installer["release_url"]("blur-my-shell@aunetx", "46"),
+            installer["release_url"]("blur-my-shell@aunetx", tested),
             "https://extensions.gnome.org/download-extension/"
             "blur-my-shell@aunetx.shell-extension.zip?version_tag=80151",
         )
@@ -242,8 +283,7 @@ class ExtensionCompatibilityTests(unittest.TestCase):
                 )
         archive.seek(0)
         with patch.object(installer["urllib"].request, "urlopen", return_value=archive) as urlopen:
-            installer["fetch_release"]("blur-my-shell@aunetx", "46")
-        self.assertIn("version_tag=80151", urlopen.call_args.args[0].full_url)
+            installer["fetch_archive"]("blur-my-shell@aunetx", "46", tested)
 
         incomplete = io.BytesIO()
         with zipfile.ZipFile(incomplete, "w") as package:
@@ -262,7 +302,7 @@ class ExtensionCompatibilityTests(unittest.TestCase):
             with self.assertRaisesRegex(
                 compatibility.ExtensionCompatibilityError, "lacks required integration keys",
             ):
-                installer["fetch_release"]("blur-my-shell@aunetx", "46")
+                installer["fetch_archive"]("blur-my-shell@aunetx", "46", tested)
 
     def test_mismatched_existing_extension_is_queued_for_replacement(self):
         installer = runpy.run_path(str(ROOT / "bin/install-extensions.py"), run_name="installer_test")

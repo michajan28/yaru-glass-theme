@@ -7,6 +7,28 @@ record them. Validation dates are not treated as publication dates.
 
 ## Unreleased
 
+## 2.4.3
+
+### Changed
+
+- Extension versions are now minimums instead of exact pins. The installer
+  downloads the newest release published for the running GNOME Shell version and
+  falls back to the tested one if it fails the metadata/schema checks. Newer
+  Ubuntu Dock and AppIndicators packages are accepted, so Blur my Shell 81 and
+  later updates no longer disable managed blur.
+
+### Fixed
+
+- Start on the desktop after login. Just Perfection's default re-enabled GNOME's
+  startup Overview even though the dock profile disables it, causing a laggy
+  transition with a briefly dark dock. The settings profile now sets
+  `startup-status=0`.
+- Skip unchanged cached Overview wallpaper theme reloads during login and
+  extension activation, avoiding unnecessary switches through the default Shell
+  theme. Changed wallpaper output and regenerated missing images still reload.
+
+See [release evidence and limits](docs/RELEASE-2.4.3.md).
+
 ## 2.4.2
 
 ### Fixed
